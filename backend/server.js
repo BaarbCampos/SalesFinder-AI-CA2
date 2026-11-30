@@ -1,10 +1,13 @@
-﻿require("dotenv").config();
+﻿
+require("dotenv").config();
 
 const express = require("express");
 const cors = require("cors");
 
 const productRoutes = require("./src/routes/productRoutes");
 const recommendationRoutes = require("./src/routes/recommendationRoutes");
+const beautyProductRoutes = require("./src/routes/beautyProductRoutes");
+
 const { generateBeautyResponse } = require("./src/services/geminiService");
 
 const app = express();
@@ -27,6 +30,7 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/products", productRoutes);
 app.use("/api/recommendations", recommendationRoutes);
+app.use("/api/beauty-products", beautyProductRoutes);
 
 app.post("/api/chat", async (req, res) => {
   try {
