@@ -34,7 +34,7 @@ app.use("/api/beauty-products", beautyProductRoutes);
 
 app.post("/api/chat", async (req, res) => {
   try {
-    const { message } = req.body;
+    const { message, history = [] } = req.body;
 
     if (!message || typeof message !== "string" || !message.trim()) {
       return res.status(400).json({
@@ -43,7 +43,7 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    const reply = await generateBeautyResponse(message.trim());
+    const reply = await generateBeautyResponse(message.trim(), history);
 
     res.json({
       success: true,
