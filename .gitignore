@@ -44,3 +44,5 @@ yarn-error.*
 .env
 .env.*
 !.env.example
+backend/data/user-history.json
+backend/data/user-history.json.tmp

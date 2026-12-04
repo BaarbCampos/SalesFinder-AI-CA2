@@ -1,4 +1,4 @@
-﻿import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -11,7 +11,7 @@ import {
   Platform
 } from "react-native";
 
-import { sendMessageToAI } from "../services/api";
+import { sendMessageToAI, getHistory, clearHistory, getInstallationId, HistoryEntry } from "../services/api";
 
 interface ChatMessage {
   id: string;
@@ -30,11 +30,47 @@ export default function AIAssistantScreen() {
 
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState("");
+  const [userId, setUserId] = useState("");
+  const sendingRef = useRef(false);
+
+  async function refreshHistory() {
+    setHistoryLoading(true);
+    setHistoryError("");
+    try {
+      const [entries, id] = await Promise.all([getHistory(), getInstallationId()]);
+      setHistory(entries);
+      setUserId(id);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : "Unable to load history.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  useEffect(() => { void refreshHistory(); }, []);
+
+  async function handleClearHistory() {
+    setHistoryLoading(true);
+    setHistoryError("");
+    try {
+      await clearHistory();
+      setHistory([]);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : "Unable to clear history.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
 
   const handleSend = async () => {
     const message = input.trim();
 
-    if (!message || loading) return;
+    if (!message || sendingRef.current) return;
+
+    sendingRef.current = true;
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
@@ -47,7 +83,7 @@ export default function AIAssistantScreen() {
     setLoading(true);
 
     try {
-      const reply = await sendMessageToAI(message);
+      const reply = await sendMessageToAI(message, [], userId || await getInstallationId());
 
       setMessages(previous => [
         ...previous,
@@ -69,6 +105,7 @@ export default function AIAssistantScreen() {
         }
       ]);
     } finally {
+      sendingRef.current = false;
       setLoading(false);
     }
   };
@@ -83,6 +120,30 @@ export default function AIAssistantScreen() {
         <Text style={styles.subtitle}>
           Your personal beauty shopping assistant
         </Text>
+      </View>
+
+      <View style={styles.historyPanel}>
+        <View style={styles.historyHeading}>
+          <Text style={styles.historyTitle}>Your recent activity</Text>
+          {history.length > 0 && (
+            <TouchableOpacity onPress={handleClearHistory} disabled={historyLoading}>
+              <Text style={styles.clearHistory}>Clear history</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        {historyLoading ? (
+          <ActivityIndicator size="small" color="#8B5E83" />
+        ) : historyError ? (
+          <Text style={styles.historyHint}>{historyError}</Text>
+        ) : history.length === 0 ? (
+          <Text style={styles.historyHint}>No history yet. Search for a product to get personalised suggestions.</Text>
+        ) : (
+          <Text style={styles.historyHint} numberOfLines={2}>
+            {history.slice(0, 4).map(entry => entry.type === "search"
+              ? `Search: ${entry.query}`
+              : `Viewed: ${entry.product?.name}`).join(" · ")}
+          </Text>
+        )}
       </View>
 
       <ScrollView
@@ -131,6 +192,23 @@ export default function AIAssistantScreen() {
           multiline
           maxLength={1000}
           editable={!loading}
+          submitBehavior="submit"
+          onSubmitEditing={() => { void handleSend(); }}
+          onKeyPress={event => {
+            if (Platform.OS !== "web") return;
+            const keyEvent = event as unknown as {
+              key?: string;
+              shiftKey?: boolean;
+              nativeEvent?: { key?: string; shiftKey?: boolean };
+              preventDefault?: () => void;
+            };
+            const key = keyEvent.key ?? keyEvent.nativeEvent?.key;
+            const shiftKey = keyEvent.shiftKey ?? keyEvent.nativeEvent?.shiftKey;
+            if (key === "Enter" && !shiftKey) {
+              keyEvent.preventDefault?.();
+              void handleSend();
+            }
+          }}
         />
 
         <TouchableOpacity
@@ -164,6 +242,11 @@ const styles = StyleSheet.create({
     color: "#765D70",
     fontSize: 14
   },
+  historyPanel: { paddingHorizontal: 16, paddingVertical: 11, backgroundColor: "#FFFCFE", borderBottomWidth: 1, borderBottomColor: "#EEE5EB" },
+  historyHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 5 },
+  historyTitle: { fontWeight: "bold", color: "#56384E", fontSize: 13 },
+  clearHistory: { color: "#8B5E83", fontSize: 13, fontWeight: "600" },
+  historyHint: { color: "#765D70", fontSize: 12, lineHeight: 17 },
   chat: {
     flex: 1
   },

@@ -5,6 +5,7 @@ import HomeScreen from "./src/screens/HomeScreen";
 import AIAssistantScreen from "./src/screens/AIAssistantScreen";
 import FavouritesScreen from "./src/screens/FavouritesScreen";
 import { Product } from "./src/types/Product";
+import BackHomeButton from "./src/components/BackHomeButton";
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<"home" | "assistant" | "favourites">("home");
@@ -49,9 +50,9 @@ export default function App() {
 
       {currentScreen === "assistant" && (
         <View style={{ flex: 1 }}>
-          <TouchableOpacity style={styles.backButton} onPress={() => navigateTo("home")}>
-            <Text style={styles.backText}>← Back to Home</Text>
-          </TouchableOpacity>
+          <View style={{ paddingHorizontal: 22, paddingTop: 22, paddingBottom: 14 }}>
+            <BackHomeButton onPress={() => navigateTo("home")} />
+          </View>
           <AIAssistantScreen />
         </View>
       )}
@@ -60,6 +61,7 @@ export default function App() {
         <FavouritesScreen
           favourites={favourites}
           onToggleFavourite={toggleFavourite}
+          onBackHome={() => navigateTo("home")}
         />
       )}
 
@@ -98,6 +100,4 @@ const styles = StyleSheet.create({
   navIcon: { fontSize: 22 },
   navLabel: { fontSize: 11, color: "#837873", marginTop: 3 },
   navActive: { color: "#65483F", fontWeight: "bold" },
-  backButton: { padding: 14, backgroundColor: "#F5E8F0" },
-  backText: { color: "#65483F", fontWeight: "bold", fontSize: 15 },
 });

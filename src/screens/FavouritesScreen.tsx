@@ -1,15 +1,18 @@
 import React from "react";
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from "react-native";
 import { Product } from "../types/Product";
+import BackHomeButton from "../components/BackHomeButton";
 
 interface FavouritesScreenProps {
   favourites: Product[];
   onToggleFavourite: (product: Product) => void;
+  onBackHome: () => void;
 }
 
-export default function FavouritesScreen({ favourites, onToggleFavourite }: FavouritesScreenProps) {
+export default function FavouritesScreen({ favourites, onToggleFavourite, onBackHome }: FavouritesScreenProps) {
   return (
     <ScrollView style={styles.container}>
+      <BackHomeButton onPress={onBackHome} />
       <Text style={styles.logo}>SalesFinder AI ✦</Text>
       <Text style={styles.heading}>Your Favourites</Text>
 
@@ -43,7 +46,7 @@ export default function FavouritesScreen({ favourites, onToggleFavourite }: Favo
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#FAF8F5", padding: 22 },
-  logo: { fontSize: 25, fontWeight: "bold", color: "#65483F", marginTop: 35 },
+  logo: { fontSize: 25, fontWeight: "bold", color: "#65483F", marginTop: 20 },
   heading: { fontSize: 27, fontWeight: "bold", color: "#493B36", marginTop: 20, marginBottom: 20 },
   empty: { alignItems: "center", marginTop: 80 },
   emptyIcon: { fontSize: 50 },

@@ -6,6 +6,7 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   Image,
   Modal
@@ -13,7 +14,7 @@ import {
 
 import { products } from "../data/products";
 import { Product, ProductCategory } from "../types/Product";
-import { searchBeautyProducts, BeautyProduct } from "../services/api";
+import { searchBeautyProducts, BeautyProduct, recordSearch, recordProductView } from "../services/api";
 
 interface HomeScreenProps {
   onOpenAssistant: () => void;
@@ -21,12 +22,12 @@ interface HomeScreenProps {
   onToggleFavourite: (product: Product) => void;
 }
 
-function ProductPhoto({ uri, large = false }: { uri: string; large?: boolean }) {
+function ProductPhoto({ uri, large = false, featured = false }: { uri: string; large?: boolean; featured?: boolean }) {
   const [imageFailed, setImageFailed] = useState(false);
 
   if (!uri || imageFailed) {
     return (
-      <View style={large ? styles.detailImagePlaceholder : styles.imagePlaceholder}>
+      <View style={large ? styles.detailImagePlaceholder : featured ? styles.featuredImagePlaceholder : styles.imagePlaceholder}>
         <Text style={styles.placeholderText}>No image available</Text>
       </View>
     );
@@ -35,7 +36,7 @@ function ProductPhoto({ uri, large = false }: { uri: string; large?: boolean }) 
   return (
     <Image
       source={{ uri }}
-      style={large ? styles.detailImage : styles.productImage}
+      style={large ? styles.detailImage : featured ? styles.featuredImage : styles.productImage}
       resizeMode="contain"
       onError={() => setImageFailed(true)}
     />
@@ -50,6 +51,7 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
   const [showFilters, setShowFilters] = useState(false);
   const [apiProducts, setApiProducts] = useState<BeautyProduct[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<BeautyProduct | null>(null);
+  const [selectedFeaturedProduct, setSelectedFeaturedProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -59,8 +61,9 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
     sortBy !== "rating"
   ].filter(Boolean).length;
 
-  async function handleSearch() {
-    if (!search.trim()) {
+  async function handleSearch(queryOverride?: string) {
+    const query = (queryOverride ?? search).trim();
+    if (!query) {
       setApiProducts([]);
       setError("");
       return;
@@ -69,9 +72,14 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
       setLoading(true);
       setError("");
       setSelectedProduct(null);
-      const results = await searchBeautyProducts(search.trim());
+      setSelectedFeaturedProduct(null);
+      if (queryOverride) setSearch(queryOverride);
+      const results = await searchBeautyProducts(query);
       setApiProducts(results);
-    } catch (err) {
+      void recordSearch(query, results.length).catch((historyError) =>
+        console.warn("Could not save search history:", historyError)
+      );
+    } catch {
       setError("Unable to search products. Please try again.");
       setApiProducts([]);
     } finally {
@@ -98,15 +106,60 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
       b.rating - a.rating
     );
 
+  function openFeaturedProduct(product: Product) {
+    setSelectedFeaturedProduct(product);
+    void recordProductView({
+      id: product.id,
+      name: product.name,
+      brand: product.brand,
+      categories: product.category,
+      ingredients: "",
+      image: product.image ?? "",
+      quantity: "",
+      countries: "",
+    }).catch(historyError => console.warn("Could not save product view:", historyError));
+  }
+
+  if (selectedFeaturedProduct) {
+    const product = selectedFeaturedProduct;
+    return (
+      <ScrollView style={styles.container}>
+        <TouchableOpacity style={styles.backButton} onPress={() => setSelectedFeaturedProduct(null)} accessibilityRole="button">
+          <Text style={styles.backArrow}>←</Text>
+          <Text style={styles.backText}>Back to Featured Products</Text>
+        </TouchableOpacity>
+        <ProductPhoto uri={product.image ?? ""} large />
+        <Text style={styles.detailBrand}>{product.brand}</Text>
+        <Text style={styles.detailName}>{product.name}</Text>
+        <Text style={styles.detailText}>Category: {product.category}</Text>
+        <Text style={styles.detailSection}>Description</Text>
+        <Text style={styles.detailText}>{product.description}</Text>
+        <View style={styles.featuredDetailMeta}>
+          <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
+          <Text style={styles.rating}>★ {product.rating}</Text>
+        </View>
+        <TouchableOpacity style={styles.detailFavourite} onPress={() => onToggleFavourite(product)} accessibilityRole="button">
+          <Text style={styles.detailFavouriteText}>
+            {favourites.some(item => item.id === product.id) ? "♥ Remove from favourites" : "♡ Add to favourites"}
+          </Text>
+        </TouchableOpacity>
+        <Text style={styles.attribution}>Demo catalogue information; product image from Open Beauty Facts.</Text>
+      </ScrollView>
+    );
+  }
+
   if (selectedProduct) {
     return (
       <ScrollView style={styles.container}>
-        <TouchableOpacity style={styles.backButton} onPress={() => setSelectedProduct(null)}>
-          <Text style={styles.backText}>Back to results</Text>
+        <TouchableOpacity style={styles.backButton} onPress={() => setSelectedProduct(null)} accessibilityRole="button">
+          <Text style={styles.backArrow}>←</Text>
+          <Text style={styles.backText}>Back to Search Results</Text>
         </TouchableOpacity>
         <ProductPhoto uri={selectedProduct.image} large />
         <Text style={styles.detailBrand}>{selectedProduct.brand}</Text>
         <Text style={styles.detailName}>{selectedProduct.name}</Text>
+        <Text style={styles.detailText}>Price: Not listed by Open Beauty Facts.</Text>
+        <Text style={styles.detailText}>Rating: Not available in this product record.</Text>
         {selectedProduct.categories !== "" && (
           <Text style={styles.detailText}>Category: {selectedProduct.categories}</Text>
         )}
@@ -129,8 +182,16 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
 
   return (
     <ScrollView style={styles.container}>
-      <Text style={styles.logo}>SalesFinder AI</Text>
-      <Text style={styles.subtitle}>Your beauty shopping assistant</Text>
+      <View style={styles.brandRow}>
+        <View style={styles.logoMark} accessibilityLabel="SalesFinder AI logo">
+          <Text style={styles.logoSymbol}>✦</Text>
+          <Text style={styles.logoAi}>AI</Text>
+        </View>
+        <View>
+          <Text style={styles.logo}>SalesFinder AI</Text>
+          <Text style={styles.subtitle}>Beauty discovery, made personal</Text>
+        </View>
+      </View>
       <Text style={styles.heading}>Discover your beauty essentials</Text>
       <Text style={styles.description}>Find products that match your style, needs and budget.</Text>
 
@@ -140,7 +201,7 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
           placeholder="Search CeraVe, moisturiser, perfume..."
           value={search}
           onChangeText={setSearch}
-          onSubmitEditing={handleSearch}
+          onSubmitEditing={() => { void handleSearch(); }}
           returnKeyType="search"
         />
         <TouchableOpacity style={styles.filterButton} onPress={() => setShowFilters(true)}>
@@ -150,9 +211,37 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
         </TouchableOpacity>
       </View>
 
-      <TouchableOpacity style={styles.searchButton} onPress={handleSearch} disabled={loading}>
+      <TouchableOpacity style={styles.searchButton} onPress={() => { void handleSearch(); }} disabled={loading}>
         <Text style={styles.searchButtonText}>{loading ? "Searching..." : "Search Products"}</Text>
       </TouchableOpacity>
+
+      <View style={styles.categoryShortcuts}>
+        <Text style={styles.shortcutLabel}>Explore a category</Text>
+        <View style={styles.shortcutRow}>
+          {(["Skincare", "Makeup", "Perfume", "Haircare"] as const).map(item => (
+            <TouchableOpacity
+              key={item}
+              style={[styles.shortcutChip, item === "Haircare" && styles.haircareChip]}
+              onPress={() => {
+                if (item === "Haircare") {
+                  setCategory("All");
+                  void handleSearch("haircare");
+                  return;
+                }
+                setCategory(item);
+                setSearch("");
+                setApiProducts([]);
+                setError("");
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={item === "Haircare" ? "Search Open Beauty Facts for haircare" : `Show ${item} sample products`}
+            >
+              <Text style={styles.shortcutText}>{item === "Haircare" ? "Haircare · search online" : item}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <Text style={styles.shortcutHint}>Catalogue coverage varies by category; online results are shown only when found.</Text>
+      </View>
 
       <Modal visible={showFilters} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
@@ -230,9 +319,12 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
       </Modal>
 
       <TouchableOpacity style={styles.aiCard} onPress={onOpenAssistant}>
-        <Text style={styles.aiTitle}>Meet your AI Beauty Assistant</Text>
-        <Text style={styles.description}>Get personalised beauty recommendations.</Text>
-        <Text style={styles.aiLink}>Discover more</Text>
+        <View style={styles.aiCardIcon}><Text style={styles.aiCardIconText}>✦</Text></View>
+        <View style={styles.aiCardContent}>
+          <Text style={styles.aiTitle}>Meet your AI Beauty Assistant</Text>
+          <Text style={styles.aiCardDescription}>Get thoughtful suggestions shaped around what you are looking for.</Text>
+          <Text style={styles.aiLink}>Start a conversation  ›</Text>
+        </View>
       </TouchableOpacity>
 
       {loading && <ActivityIndicator size="large" color="#65483F" style={styles.loader} />}
@@ -248,7 +340,12 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
               <TouchableOpacity
                 key={product.id}
                 style={styles.productCard}
-                onPress={() => setSelectedProduct(product)}
+                onPress={() => {
+                  setSelectedProduct(product);
+                  void recordProductView(product).catch((historyError) =>
+                    console.warn("Could not save product view:", historyError)
+                  );
+                }}
               >
                 <ProductPhoto uri={product.image} />
                 <View style={styles.productInfo}>
@@ -272,22 +369,23 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
         <Text style={styles.empty}>No products found.</Text>
       ) : (
         filteredProducts.map((product) => (
-          <View key={product.id} style={styles.product}>
-            <View style={styles.productHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.brand}>{product.brand}</Text>
-                <Text style={styles.productName}>{product.name}</Text>
+          <Pressable key={product.id} style={styles.product} onPress={() => openFeaturedProduct(product)} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`}>
+            <ProductPhoto uri={product.image ?? ""} featured />
+            <View style={styles.featuredInfo}>
+              <Text style={styles.brand} numberOfLines={1}>{product.brand}</Text>
+              <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
+              <Text style={styles.description} numberOfLines={3}>{product.description}</Text>
+              <View style={styles.featuredMeta}>
+                <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
+                <Text style={styles.rating}>★ {product.rating}</Text>
               </View>
-              <TouchableOpacity onPress={() => onToggleFavourite(product)}>
-                <Text style={styles.heart}>
-                  {favourites.find(p => p.id === product.id) ? "❤️" : "🤍"}
-                </Text>
-              </TouchableOpacity>
             </View>
-            <Text style={styles.description}>{product.description}</Text>
-            <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
-            <Text style={styles.rating}>★ {product.rating}</Text>
-          </View>
+            <Pressable style={styles.featuredHeart} onPress={event => { event.stopPropagation(); onToggleFavourite(product); }} accessibilityRole="button" accessibilityLabel={favourites.find(p => p.id === product.id) ? `Remove ${product.name} from favourites` : `Add ${product.name} to favourites`}>
+              <Text style={styles.heart}>
+                {favourites.find(p => p.id === product.id) ? "❤️" : "🤍"}
+              </Text>
+            </Pressable>
+          </Pressable>
         ))
       )}
 
@@ -298,16 +396,27 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#FAF8F5", padding: 22 },
-  logo: { fontSize: 25, fontWeight: "bold", color: "#65483F", marginTop: 35 },
-  subtitle: { color: "#8D817A", marginTop: 4 },
-  heading: { fontSize: 27, fontWeight: "bold", color: "#493B36", marginTop: 35 },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18 },
+  logoMark: { width: 44, height: 44, borderRadius: 14, backgroundColor: "#E8D7D2", alignItems: "center", justifyContent: "center", position: "relative" },
+  logoSymbol: { color: "#65483F", fontSize: 27, lineHeight: 31 },
+  logoAi: { position: "absolute", right: 3, bottom: 3, color: "#8B5E83", fontSize: 9, fontWeight: "bold", backgroundColor: "#FFF9FC", borderRadius: 5, paddingHorizontal: 3 },
+  logo: { fontSize: 24, fontWeight: "bold", color: "#65483F" },
+  subtitle: { color: "#8D817A", marginTop: 2, fontSize: 12 },
+  heading: { fontSize: 27, fontWeight: "bold", color: "#493B36", marginTop: 30 },
   description: { color: "#837873", marginTop: 7 },
   searchRow: { flexDirection: "row", gap: 10, marginTop: 22 },
-  search: { flex: 1, backgroundColor: "white", borderRadius: 14, padding: 16, borderWidth: 1, borderColor: "#EEE5DE" },
+  search: { flex: 1, backgroundColor: "white", borderRadius: 16, paddingHorizontal: 16, paddingVertical: 15, borderWidth: 1, borderColor: "#E8DED7", fontSize: 15, color: "#493B36" },
   filterButton: { backgroundColor: "#65483F", justifyContent: "center", paddingHorizontal: 16, borderRadius: 14 },
   filterButtonText: { color: "white", fontWeight: "bold" },
-  searchButton: { backgroundColor: "#65483F", padding: 15, borderRadius: 12, marginTop: 10, alignItems: "center" },
-  searchButtonText: { color: "white", fontWeight: "bold" },
+  searchButton: { backgroundColor: "#65483F", padding: 15, borderRadius: 14, marginTop: 10, alignItems: "center", shadowColor: "#65483F", shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  searchButtonText: { color: "white", fontWeight: "bold", fontSize: 15 },
+  categoryShortcuts: { marginTop: 20, gap: 9 },
+  shortcutLabel: { color: "#65483F", fontWeight: "bold", fontSize: 14 },
+  shortcutRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  shortcutChip: { backgroundColor: "#F1E7E1", borderRadius: 20, paddingHorizontal: 13, paddingVertical: 9, borderWidth: 1, borderColor: "#E5D6CE" },
+  haircareChip: { backgroundColor: "#FFF9FC", borderColor: "#E6D6E2", borderStyle: "dashed" },
+  shortcutText: { color: "#65483F", fontSize: 12, fontWeight: "600" },
+  shortcutHint: { color: "#837873", fontSize: 11, lineHeight: 16 },
   modalOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" },
   modalSheet: { backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, gap: 8 },
   modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
@@ -324,15 +433,23 @@ const styles = StyleSheet.create({
   resetButton: { alignItems: "center", padding: 10 },
   resetButtonText: { color: "#837873" },
   section: { fontSize: 20, fontWeight: "bold", color: "#493B36", marginTop: 28, marginBottom: 15 },
-  aiCard: { backgroundColor: "#E8D7D2", padding: 22, borderRadius: 18, marginTop: 28 },
-  aiTitle: { fontSize: 19, fontWeight: "bold", color: "#65483F" },
-  aiLink: { color: "#65483F", fontWeight: "bold", marginTop: 15 },
-  product: { backgroundColor: "white", padding: 18, borderRadius: 15, marginBottom: 14, borderWidth: 1, borderColor: "#EEE5DE" },
-  productHeader: { flexDirection: "row", alignItems: "flex-start", marginBottom: 4 },
+  aiCard: { backgroundColor: "#F2E6ED", padding: 20, borderRadius: 18, marginTop: 26, borderWidth: 1, borderColor: "#E9D8E3", flexDirection: "row", alignItems: "center", gap: 14 },
+  aiCardIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: "white", alignItems: "center", justifyContent: "center" },
+  aiCardIconText: { color: "#8B5E83", fontSize: 21, fontWeight: "bold" },
+  aiCardContent: { flex: 1 },
+  aiTitle: { fontSize: 17, fontWeight: "bold", color: "#65483F" },
+  aiCardDescription: { color: "#765D70", fontSize: 13, lineHeight: 18, marginTop: 4 },
+  aiLink: { color: "#65483F", fontWeight: "bold", marginTop: 9, fontSize: 13 },
+  product: { backgroundColor: "white", padding: 12, borderRadius: 16, marginBottom: 14, borderWidth: 1, borderColor: "#EEE5DE", flexDirection: "row", alignItems: "center", gap: 12, minHeight: 116 },
+  featuredInfo: { flex: 1, minWidth: 0 },
+  featuredMeta: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" },
+  featuredHeart: { alignSelf: "flex-start", padding: 4 },
   heart: { fontSize: 22 },
   productCard: { backgroundColor: "white", padding: 12, borderRadius: 15, marginBottom: 14, borderWidth: 1, borderColor: "#EEE5DE", flexDirection: "row", alignItems: "center" },
   productImage: { width: 100, height: 110 },
   imagePlaceholder: { width: 100, height: 110, backgroundColor: "#F1E9E4", justifyContent: "center", alignItems: "center", borderRadius: 10 },
+  featuredImage: { width: 76, height: 92, borderRadius: 10, backgroundColor: "#F7F1ED" },
+  featuredImagePlaceholder: { width: 76, height: 92, backgroundColor: "#F1E9E4", justifyContent: "center", alignItems: "center", borderRadius: 10 },
   placeholderText: { color: "#837873", fontSize: 11, textAlign: "center", padding: 5 },
   productInfo: { flex: 1, marginLeft: 14 },
   brand: { color: "#A17C70", fontWeight: "bold", fontSize: 12 },
@@ -340,14 +457,18 @@ const styles = StyleSheet.create({
   price: { color: "#65483F", fontWeight: "bold", marginTop: 8 },
   rating: { color: "#B18155", marginTop: 5 },
   viewDetails: { color: "#65483F", fontWeight: "bold", marginTop: 10 },
-  backButton: { paddingVertical: 15 },
-  backText: { color: "#65483F", fontWeight: "bold", fontSize: 16 },
+  backButton: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F5E8F0", paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12, marginBottom: 14 },
+  backArrow: { color: "#65483F", fontSize: 20, fontWeight: "bold" },
+  backText: { color: "#65483F", fontWeight: "bold", fontSize: 14 },
   detailImage: { width: "100%", height: 260 },
   detailImagePlaceholder: { width: "100%", height: 260, backgroundColor: "#F1E9E4", justifyContent: "center", alignItems: "center", borderRadius: 15 },
   detailBrand: { color: "#A17C70", fontWeight: "bold", marginTop: 25 },
   detailName: { color: "#493B36", fontWeight: "bold", fontSize: 25, marginTop: 8 },
   detailSection: { color: "#493B36", fontWeight: "bold", fontSize: 19, marginTop: 25 },
   detailText: { color: "#837873", fontSize: 15, lineHeight: 23, marginTop: 10 },
+  featuredDetailMeta: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12, paddingVertical: 12, paddingHorizontal: 15, backgroundColor: "#F5EDE8", borderRadius: 12 },
+  detailFavourite: { alignSelf: "flex-start", backgroundColor: "#F5E8F0", paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12, marginTop: 12 },
+  detailFavouriteText: { color: "#65483F", fontWeight: "bold" },
   empty: { color: "#837873", padding: 15 },
   loader: { marginTop: 20 },
   error: { color: "#B00020", marginTop: 15 },
