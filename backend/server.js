@@ -7,6 +7,9 @@ const cors = require("cors");
 const productRoutes = require("./src/routes/productRoutes");
 const recommendationRoutes = require("./src/routes/recommendationRoutes");
 const beautyProductRoutes = require("./src/routes/beautyProductRoutes");
+const historyRoutes = require("./src/routes/historyRoutes");
+const { getHistory } = require("./src/services/historyService");
+const { findRelevantCatalogue } = require("./src/services/recommendationCatalogueService");
 
 const { generateBeautyResponse } = require("./src/services/geminiService");
 
@@ -31,6 +34,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/products", productRoutes);
 app.use("/api/recommendations", recommendationRoutes);
 app.use("/api/beauty-products", beautyProductRoutes);
+app.use("/api/history", historyRoutes);
 
 app.post("/api/chat", async (req, res) => {
   try {
@@ -43,7 +47,11 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    const reply = await generateBeautyResponse(message.trim(), history);
+    let userHistory = [];
+    const userId = req.get("X-User-Id");
+    if (userId) userHistory = getHistory(userId);
+    const recommendationCatalogue = await findRelevantCatalogue(message.trim());
+    const reply = await generateBeautyResponse(message.trim(), history, userHistory, recommendationCatalogue);
 
     res.json({
       success: true,
@@ -60,8 +68,11 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 3000;
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => {
+    console.log(`SalesFinder AI backend running on port ${PORT}`);
+  });
+}
 
-app.listen(PORT, () => {
-  console.log(`SalesFinder AI backend running on port ${PORT}`);
-});
+module.exports = app;
