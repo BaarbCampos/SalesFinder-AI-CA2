@@ -369,23 +369,25 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
         <Text style={styles.empty}>No products found.</Text>
       ) : (
         filteredProducts.map((product) => (
-          <Pressable key={product.id} style={styles.product} onPress={() => openFeaturedProduct(product)} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`}>
-            <ProductPhoto uri={product.image ?? ""} featured />
-            <View style={styles.featuredInfo}>
-              <Text style={styles.brand} numberOfLines={1}>{product.brand}</Text>
-              <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
-              <Text style={styles.description} numberOfLines={3}>{product.description}</Text>
-              <View style={styles.featuredMeta}>
-                <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
-                <Text style={styles.rating}>★ {product.rating}</Text>
+          <View key={product.id} style={styles.product}>
+            <TouchableOpacity style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12 }} onPress={() => openFeaturedProduct(product)} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`}>
+              <ProductPhoto uri={product.image ?? ""} featured />
+              <View style={styles.featuredInfo}>
+                <Text style={styles.brand} numberOfLines={1}>{product.brand}</Text>
+                <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
+                <Text style={styles.description} numberOfLines={3}>{product.description}</Text>
+                <View style={styles.featuredMeta}>
+                  <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
+                  <Text style={styles.rating}>★ {product.rating}</Text>
+                </View>
               </View>
-            </View>
-            <Pressable style={styles.featuredHeart} onPress={event => { event.stopPropagation(); onToggleFavourite(product); }} accessibilityRole="button" accessibilityLabel={favourites.find(p => p.id === product.id) ? `Remove ${product.name} from favourites` : `Add ${product.name} to favourites`}>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.featuredHeart} onPress={() => onToggleFavourite(product)} accessibilityRole="button" accessibilityLabel={favourites.find(p => p.id === product.id) ? `Remove ${product.name} from favourites` : `Add ${product.name} to favourites`}>
               <Text style={styles.heart}>
                 {favourites.find(p => p.id === product.id) ? "❤️" : "🤍"}
               </Text>
-            </Pressable>
-          </Pressable>
+            </TouchableOpacity>
+          </View>
         ))
       )}
 
