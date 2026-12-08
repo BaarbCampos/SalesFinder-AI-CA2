@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
-  Pressable,
   ActivityIndicator,
   Image,
   Modal
@@ -14,12 +13,13 @@ import {
 
 import { products } from "../data/products";
 import { Product, ProductCategory } from "../types/Product";
-import { searchBeautyProducts, BeautyProduct, recordSearch, recordProductView } from "../services/api";
+import { searchBeautyProducts, BeautyProduct, recordSearch, recordProductView, getHistory } from "../services/api";
 
 interface HomeScreenProps {
   onOpenAssistant: () => void;
   favourites: Product[];
   onToggleFavourite: (product: Product) => void;
+  onGoHome?: () => void;
 }
 
 function ProductPhoto({ uri, large = false, featured = false }: { uri: string; large?: boolean; featured?: boolean }) {
@@ -54,6 +54,20 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
   const [selectedFeaturedProduct, setSelectedFeaturedProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [recentSearches, setRecentSearches] = useState<BeautyProduct[]>([]);
+
+  useEffect(() => {
+    getHistory()
+      .then(entries => {
+        const searches = entries
+          .filter(e => e.type === "view" && e.product)
+          .map(e => e.product!)
+          .filter((p, i, arr) => arr.findIndex(x => x.id === p.id) === i)
+          .slice(0, 5);
+        setRecentSearches(searches as any);
+      })
+      .catch(() => {});
+  }, []);
 
   const activeFilterCount = [
     category !== "All",
@@ -120,10 +134,30 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
     }).catch(historyError => console.warn("Could not save product view:", historyError));
   }
 
+  const recentlyViewedSection = recentSearches.length > 0 ? (
+    <View style={styles.recentSearches}>
+      <Text style={styles.section}>Recently Viewed</Text>
+      {recentSearches.map((p) => (
+        <TouchableOpacity key={p.id} style={styles.productCard} onPress={() => {
+          setSelectedFeaturedProduct(null);
+          setSelectedProduct(p);
+        }}>
+          <ProductPhoto uri={p.image} />
+          <View style={styles.productInfo}>
+            <Text style={styles.brand}>{p.brand}</Text>
+            <Text style={styles.productName}>{p.name}</Text>
+            {p.categories !== "" && <Text style={styles.description}>{p.categories}</Text>}
+            <Text style={styles.viewDetails}>View details</Text>
+          </View>
+        </TouchableOpacity>
+      ))}
+    </View>
+  ) : null;
+
   if (selectedFeaturedProduct) {
     const product = selectedFeaturedProduct;
     return (
-      <ScrollView style={styles.container}>
+      <ScrollView key={`featured-${product.id}`} style={styles.container}>
         <TouchableOpacity style={styles.backButton} onPress={() => setSelectedFeaturedProduct(null)} accessibilityRole="button">
           <Text style={styles.backArrow}>←</Text>
           <Text style={styles.backText}>Back to Featured Products</Text>
@@ -144,13 +178,14 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
           </Text>
         </TouchableOpacity>
         <Text style={styles.attribution}>Demo catalogue information; product image from Open Beauty Facts.</Text>
+        {recentlyViewedSection}
       </ScrollView>
     );
   }
 
   if (selectedProduct) {
     return (
-      <ScrollView style={styles.container}>
+      <ScrollView key={`product-${selectedProduct.id}`} style={styles.container}>
         <TouchableOpacity style={styles.backButton} onPress={() => setSelectedProduct(null)} accessibilityRole="button">
           <Text style={styles.backArrow}>←</Text>
           <Text style={styles.backText}>Back to Search Results</Text>
@@ -176,6 +211,7 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
         <Text style={styles.attribution}>
           Product information provided by Open Beauty Facts.
         </Text>
+        {recentlyViewedSection}
       </ScrollView>
     );
   }
@@ -391,6 +427,8 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
         ))
       )}
 
+      {recentlyViewedSection}
+
       <Text style={styles.attribution}>Online product data provided by Open Beauty Facts.</Text>
     </ScrollView>
   );
@@ -412,6 +450,11 @@ const styles = StyleSheet.create({
   filterButtonText: { color: "white", fontWeight: "bold" },
   searchButton: { backgroundColor: "#65483F", padding: 15, borderRadius: 14, marginTop: 10, alignItems: "center", shadowColor: "#65483F", shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
   searchButtonText: { color: "white", fontWeight: "bold", fontSize: 15 },
+  recentSearches: { marginTop: 14 },
+  recentLabel: { fontSize: 13, fontWeight: "bold", color: "#65483F", marginBottom: 8 },
+  recentRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  recentChip: { backgroundColor: "#F1E7E1", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: "#E5D6CE" },
+  recentChipText: { color: "#65483F", fontSize: 13 },
   categoryShortcuts: { marginTop: 20, gap: 9 },
   shortcutLabel: { color: "#65483F", fontWeight: "bold", fontSize: 14 },
   shortcutRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

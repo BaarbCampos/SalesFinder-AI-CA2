@@ -10,6 +10,7 @@ import BackHomeButton from "./src/components/BackHomeButton";
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<"home" | "assistant" | "favourites">("home");
   const [favourites, setFavourites] = useState<Product[]>([]);
+  const [homeKey, setHomeKey] = useState(0);
 
   function toggleFavourite(product: Product) {
     setFavourites(prev =>
@@ -23,6 +24,7 @@ export default function App() {
     if (Platform.OS === "web" && screen !== "home") {
       window.history.pushState({ screen }, "");
     }
+    if (screen === "home") setHomeKey(k => k + 1);
     setCurrentScreen(screen);
   }
 
@@ -42,6 +44,7 @@ export default function App() {
 
       {currentScreen === "home" && (
         <HomeScreen
+          key={homeKey}
           onOpenAssistant={() => navigateTo("assistant")}
           favourites={favourites}
           onToggleFavourite={toggleFavourite}
