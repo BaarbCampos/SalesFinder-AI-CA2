@@ -64,6 +64,22 @@ export interface BeautyProduct {
   countries: string;
 }
 
+const beautyProductCache = new Map<string, BeautyProduct | null>();
+
+export async function getBeautyProductByBarcode(barcode: string): Promise<BeautyProduct | null> {
+  if (beautyProductCache.has(barcode)) return beautyProductCache.get(barcode) ?? null;
+  const response = await fetch(`${API_URL}/api/beauty-products/${encodeURIComponent(barcode)}`);
+  const data = await response.json();
+  if (response.status === 404) {
+    beautyProductCache.set(barcode, null);
+    return null;
+  }
+  if (!response.ok) throw new Error(data.error || data.message || "Unable to load product image.");
+  const product = data.product ?? null;
+  beautyProductCache.set(barcode, product);
+  return product;
+}
+
 export async function sendMessageToAI(
   message: string,
   history: { role: "user" | "ai"; text: string }[] = [],

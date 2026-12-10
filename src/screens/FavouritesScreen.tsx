@@ -1,5 +1,5 @@
-import React from "react";
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from "react-native";
+import React, { useState } from "react";
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Image } from "react-native";
 import { Product } from "../types/Product";
 import BackHomeButton from "../components/BackHomeButton";
 
@@ -7,6 +7,28 @@ interface FavouritesScreenProps {
   favourites: Product[];
   onToggleFavourite: (product: Product) => void;
   onBackHome: () => void;
+}
+
+function FavouriteProductPhoto({ uri }: { uri?: string }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (!uri || imageFailed) {
+    return (
+      <View style={styles.imagePlaceholder}>
+        <Text style={styles.placeholderText}>No image available</Text>
+      </View>
+    );
+  }
+
+  return (
+    <Image
+      source={{ uri }}
+      style={styles.productImage}
+      resizeMode="contain"
+      onError={() => setImageFailed(true)}
+      accessibilityLabel="Product image"
+    />
+  );
 }
 
 export default function FavouritesScreen({ favourites, onToggleFavourite, onBackHome }: FavouritesScreenProps) {
@@ -25,18 +47,28 @@ export default function FavouritesScreen({ favourites, onToggleFavourite, onBack
       ) : (
         favourites.map((product) => (
           <View key={product.id} style={styles.product}>
-            <View style={styles.productHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.brand}>{product.brand}</Text>
-                <Text style={styles.productName}>{product.name}</Text>
+            <FavouriteProductPhoto uri={product.image} />
+            <View style={styles.productInfo}>
+              <View style={styles.productHeader}>
+                <View style={styles.productTitle}>
+                  <Text style={styles.brand} numberOfLines={1}>{product.brand}</Text>
+                  <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.removeButton}
+                  onPress={() => onToggleFavourite(product)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${product.name} from favourites`}
+                >
+                  <Text style={styles.heart}>❤️</Text>
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity onPress={() => onToggleFavourite(product)}>
-                <Text style={styles.heart}>❤️</Text>
-              </TouchableOpacity>
+              <Text style={styles.description} numberOfLines={3}>{product.description}</Text>
+              <View style={styles.productMeta}>
+                <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
+                <Text style={styles.rating}>★ {product.rating}</Text>
+              </View>
             </View>
-            <Text style={styles.description}>{product.description}</Text>
-            <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
-            <Text style={styles.rating}>★ {product.rating}</Text>
           </View>
         ))
       )}
@@ -52,12 +84,19 @@ const styles = StyleSheet.create({
   emptyIcon: { fontSize: 50 },
   emptyText: { fontSize: 18, fontWeight: "bold", color: "#493B36", marginTop: 16 },
   emptySubtext: { color: "#837873", marginTop: 8, textAlign: "center" },
-  product: { backgroundColor: "white", padding: 18, borderRadius: 15, marginBottom: 14, borderWidth: 1, borderColor: "#EEE5DE" },
-  productHeader: { flexDirection: "row", alignItems: "flex-start", marginBottom: 4 },
+  product: { backgroundColor: "white", padding: 12, borderRadius: 16, marginBottom: 14, borderWidth: 1, borderColor: "#EEE5DE", flexDirection: "row", alignItems: "center", gap: 12, minHeight: 116 },
+  productImage: { width: 76, height: 92, borderRadius: 10, backgroundColor: "#F7F1ED" },
+  imagePlaceholder: { width: 76, height: 92, borderRadius: 10, backgroundColor: "#F1E9E4", justifyContent: "center", alignItems: "center" },
+  placeholderText: { color: "#837873", fontSize: 11, textAlign: "center", padding: 5 },
+  productInfo: { flex: 1, minWidth: 0 },
+  productHeader: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  productTitle: { flex: 1, minWidth: 0 },
   brand: { color: "#A17C70", fontWeight: "bold", fontSize: 12 },
   productName: { color: "#493B36", fontWeight: "bold", fontSize: 17, marginTop: 5 },
-  description: { color: "#837873", marginTop: 7 },
+  description: { color: "#837873", marginTop: 7, lineHeight: 19 },
+  productMeta: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" },
   price: { color: "#65483F", fontWeight: "bold", marginTop: 8 },
-  rating: { color: "#B18155", marginTop: 5 },
+  rating: { color: "#B18155", marginTop: 8 },
+  removeButton: { padding: 4, marginTop: -4, marginRight: -4 },
   heart: { fontSize: 22 }
 });

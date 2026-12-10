@@ -83,7 +83,10 @@ export default function AIAssistantScreen() {
     setLoading(true);
 
     try {
-      const reply = await sendMessageToAI(message, [], userId || await getInstallationId());
+      const conversation = messages
+        .filter(item => item.id !== "welcome")
+        .map(item => ({ role: item.sender, text: item.text }));
+      const reply = await sendMessageToAI(message, conversation, userId || await getInstallationId());
 
       setMessages(previous => [
         ...previous,

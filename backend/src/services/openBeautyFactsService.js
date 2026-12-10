@@ -9,6 +9,8 @@ const FIELDS = [
   "categories",
   "ingredients_text",
   "image_url",
+  "image_front_url",
+  "image_front_small_url",
   "quantity",
   "countries"
 ].join(",");
@@ -24,8 +26,11 @@ async function getBeautyProductByBarcode(barcode) {
     headers: { "User-Agent": "SalesFinderAI/1.0 (student project)" }
   });
 
+  // Open Beauty Facts returns HTTP 404 when a barcode has no product record.
+  // Treat that as a normal miss so callers can show their existing fallback.
+  if (response.status === 404) return null;
   if (!response.ok) {
-    throw new Error(`Open Beauty Facts error: ${response.status}`);
+    throw new Error(`Open Beauty Facts product lookup failed (HTTP ${response.status}).`);
   }
 
   const data = await response.json();
@@ -50,7 +55,7 @@ async function searchBeautyProducts(query) {
   });
 
   if (!response.ok) {
-    throw new Error(`Open Beauty Facts search error: ${response.status}`);
+    throw new Error(`Open Beauty Facts search failed (HTTP ${response.status}).`);
   }
 
   const data = await response.json();
@@ -67,7 +72,7 @@ function mapProduct(p) {
     brand: p.brands || "Unknown brand",
     categories: p.categories || "",
     ingredients: p.ingredients_text || "",
-    image: p.image_url || "",
+    image: p.image_front_url || p.image_url || p.image_front_small_url || "",
     quantity: p.quantity || "",
     countries: p.countries || ""
   };

@@ -13,7 +13,7 @@ import {
 
 import { products } from "../data/products";
 import { Product, ProductCategory } from "../types/Product";
-import { searchBeautyProducts, BeautyProduct, recordSearch, recordProductView, getHistory } from "../services/api";
+import { searchBeautyProducts, getBeautyProductByBarcode, BeautyProduct, recordSearch, recordProductView, getHistory } from "../services/api";
 
 interface HomeScreenProps {
   onOpenAssistant: () => void;
@@ -22,13 +22,15 @@ interface HomeScreenProps {
   onGoHome?: () => void;
 }
 
-function ProductPhoto({ uri, large = false, featured = false }: { uri: string; large?: boolean; featured?: boolean }) {
+function ProductPhoto({ uri, large = false, featured = false, loading = false }: { uri: string; large?: boolean; featured?: boolean; loading?: boolean }) {
   const [imageFailed, setImageFailed] = useState(false);
 
   if (!uri || imageFailed) {
     return (
       <View style={large ? styles.detailImagePlaceholder : featured ? styles.featuredImagePlaceholder : styles.imagePlaceholder}>
-        <Text style={styles.placeholderText}>No image available</Text>
+        {loading && !imageFailed
+          ? <ActivityIndicator size="small" color="#8B5E83" />
+          : <Text style={styles.placeholderText}>No image available</Text>}
       </View>
     );
   }
@@ -55,6 +57,24 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [recentSearches, setRecentSearches] = useState<BeautyProduct[]>([]);
+  const [featuredImages, setFeaturedImages] = useState<Record<string, string | null>>({});
+
+  useEffect(() => {
+    let active = true;
+    Promise.all(products.map(async product => {
+      if (product.image) return [product.id, product.image] as const;
+      if (!product.barcode) return [product.id, null] as const;
+      try {
+        const record = await getBeautyProductByBarcode(product.barcode);
+        return [product.id, record?.image || null] as const;
+      } catch {
+        return [product.id, null] as const;
+      }
+    })).then(entries => {
+      if (active) setFeaturedImages(Object.fromEntries(entries));
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     getHistory()
@@ -128,10 +148,17 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
       brand: product.brand,
       categories: product.category,
       ingredients: "",
-      image: product.image ?? "",
+      image: product.image || featuredImages[product.id] || "",
       quantity: "",
       countries: "",
     }).catch(historyError => console.warn("Could not save product view:", historyError));
+  }
+
+  function toggleFeaturedFavourite(product: Product) {
+    onToggleFavourite({
+      ...product,
+      image: product.image || featuredImages[product.id] || undefined,
+    });
   }
 
   const recentlyViewedSection = recentSearches.length > 0 ? (
@@ -162,7 +189,7 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
           <Text style={styles.backArrow}>←</Text>
           <Text style={styles.backText}>Back to Featured Products</Text>
         </TouchableOpacity>
-        <ProductPhoto uri={product.image ?? ""} large />
+        <ProductPhoto uri={product.image || featuredImages[product.id] || ""} large loading={!product.image && featuredImages[product.id] === undefined} />
         <Text style={styles.detailBrand}>{product.brand}</Text>
         <Text style={styles.detailName}>{product.name}</Text>
         <Text style={styles.detailText}>Category: {product.category}</Text>
@@ -172,7 +199,7 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
           <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
           <Text style={styles.rating}>★ {product.rating}</Text>
         </View>
-        <TouchableOpacity style={styles.detailFavourite} onPress={() => onToggleFavourite(product)} accessibilityRole="button">
+        <TouchableOpacity style={styles.detailFavourite} onPress={() => toggleFeaturedFavourite(product)} accessibilityRole="button">
           <Text style={styles.detailFavouriteText}>
             {favourites.some(item => item.id === product.id) ? "♥ Remove from favourites" : "♡ Add to favourites"}
           </Text>
@@ -406,8 +433,15 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
       ) : (
         filteredProducts.map((product) => (
           <View key={product.id} style={styles.product}>
-            <TouchableOpacity style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12 }} onPress={() => openFeaturedProduct(product)} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`}>
-              <ProductPhoto uri={product.image ?? ""} featured />
+            <TouchableOpacity
+              style={styles.productCardHitArea}
+              activeOpacity={0.88}
+              onPress={() => openFeaturedProduct(product)}
+              accessibilityRole="button"
+              accessibilityLabel={`View ${product.name} details`}
+            />
+            <View style={styles.featuredContent} pointerEvents="none">
+              <ProductPhoto uri={product.image || featuredImages[product.id] || ""} featured loading={!product.image && featuredImages[product.id] === undefined} />
               <View style={styles.featuredInfo}>
                 <Text style={styles.brand} numberOfLines={1}>{product.brand}</Text>
                 <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
@@ -417,8 +451,13 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
                   <Text style={styles.rating}>★ {product.rating}</Text>
                 </View>
               </View>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.featuredHeart} onPress={() => onToggleFavourite(product)} accessibilityRole="button" accessibilityLabel={favourites.find(p => p.id === product.id) ? `Remove ${product.name} from favourites` : `Add ${product.name} to favourites`}>
+            </View>
+            <TouchableOpacity
+              style={styles.featuredHeart}
+              onPress={() => toggleFeaturedFavourite(product)}
+              accessibilityRole="button"
+              accessibilityLabel={favourites.find(p => p.id === product.id) ? `Remove ${product.name} from favourites` : `Add ${product.name} to favourites`}
+            >
               <Text style={styles.heart}>
                 {favourites.find(p => p.id === product.id) ? "❤️" : "🤍"}
               </Text>
@@ -486,9 +525,11 @@ const styles = StyleSheet.create({
   aiCardDescription: { color: "#765D70", fontSize: 13, lineHeight: 18, marginTop: 4 },
   aiLink: { color: "#65483F", fontWeight: "bold", marginTop: 9, fontSize: 13 },
   product: { backgroundColor: "white", padding: 12, borderRadius: 16, marginBottom: 14, borderWidth: 1, borderColor: "#EEE5DE", flexDirection: "row", alignItems: "center", gap: 12, minHeight: 116 },
+  productCardHitArea: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderRadius: 16 },
+  featuredContent: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
   featuredInfo: { flex: 1, minWidth: 0 },
   featuredMeta: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" },
-  featuredHeart: { alignSelf: "flex-start", padding: 4 },
+  featuredHeart: { alignSelf: "flex-start", padding: 4, zIndex: 1 },
   heart: { fontSize: 22 },
   productCard: { backgroundColor: "white", padding: 12, borderRadius: 15, marginBottom: 14, borderWidth: 1, borderColor: "#EEE5DE", flexDirection: "row", alignItems: "center" },
   productImage: { width: 100, height: 110 },

@@ -78,6 +78,7 @@ The current request is authoritative: previous history must never change its cat
 Choose up to 3 products that match the user's specific product type and attributes. You must select only IDs from the candidate catalogue below. If none fit, return an empty productIds array.
 Return only valid JSON in this format: {"productIds":["id"]}. Do not write product names or any other text.
 
+${historyText ? `Earlier messages in this conversation (use to resolve follow-up references, while the current request remains authoritative):\n${historyText}\n` : ""}
 Current request: ${message}
 ${preferenceContext.length > 0 ? `Recent preference signals (secondary only):\n${JSON.stringify(preferenceContext, null, 2)}\n` : ""}Candidate catalogue:
 ${JSON.stringify(allowedProducts, null, 2)}`;
@@ -87,10 +88,11 @@ ${JSON.stringify(allowedProducts, null, 2)}`;
       contents: selectionPrompt,
     });
     const selectedIds = parseSelectedIds(selection.text || "", allowedIds);
+    if (selectedIds === null) {
+      return "I couldn't safely match products to that request just now. Please try rephrasing it or ask about another product type.";
+    }
     const productsById = new Map(allowedProducts.map(product => [product.id, product]));
-    const idsToRender = selectedIds === null
-      ? allowedProducts.slice(0, 3).map(product => product.id)
-      : selectedIds;
+    const idsToRender = selectedIds;
     const selected = idsToRender
       .map(id => productsById.get(id))
       .filter(Boolean);
