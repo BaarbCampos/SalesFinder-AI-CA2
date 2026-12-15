@@ -1,48 +1,28 @@
-﻿const products = require("../data/products");
+﻿const pool = require("../services/db");
 
-const getAllProducts = (req, res) => {
+const getAllProducts = async (req, res) => {
   const { category, search } = req.query;
-
-  let result = products;
+  let query = "SELECT * FROM products WHERE 1=1";
+  const params = [];
 
   if (category) {
-    result = result.filter(
-      product => product.category.toLowerCase() === category.toLowerCase()
-    );
+    query += " AND LOWER(category) = LOWER(?)";
+    params.push(category);
   }
-
   if (search) {
-    result = result.filter(product =>
-      `${product.name} ${product.brand} ${product.category}`
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    );
+    query += " AND (name LIKE ? OR brand LIKE ? OR category LIKE ?)";
+    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
   }
 
-  res.json({
-    success: true,
-    total: result.length,
-    products: result
-  });
+  const [rows] = await pool.execute(query, params);
+  res.json({ success: true, total: rows.length, products: rows });
 };
 
-const getProductById = (req, res) => {
-  const product = products.find(item => item.id === req.params.id);
-
-  if (!product) {
-    return res.status(404).json({
-      success: false,
-      message: "Product not found"
-    });
-  }
-
-  res.json({
-    success: true,
-    product
-  });
+const getProductById = async (req, res) => {
+  const [rows] = await pool.execute("SELECT * FROM products WHERE id = ?", [req.params.id]);
+  if (rows.length === 0)
+    return res.status(404).json({ success: false, message: "Product not found" });
+  res.json({ success: true, product: rows[0] });
 };
 
-module.exports = {
-  getAllProducts,
-  getProductById
-};
+module.exports = { getAllProducts, getProductById };

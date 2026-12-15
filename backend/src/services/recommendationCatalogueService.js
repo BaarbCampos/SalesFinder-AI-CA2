@@ -1,4 +1,4 @@
-const products = require("../data/products");
+const pool = require("./db");
 const { searchBeautyProducts } = require("./openBeautyFactsService");
 
 const categoryPatterns = {
@@ -104,11 +104,19 @@ async function findRelevantCatalogue(query) {
     console.warn("Open Beauty Facts recommendation search failed:", error.message);
   }
 
-  return {
-    category,
-    categoryLabel: categoryLabels[category],
-    products: buildRelevantCandidates(category, query, products, externalProducts),
-  };
+  let localProducts = [];
+try {
+  const [rows] = await pool.execute("SELECT * FROM products");
+  localProducts = rows;
+} catch (err) {
+  console.warn("Could not load products from DB:", err.message);
+}
+
+return {
+  category,
+  categoryLabel: categoryLabels[category],
+  products: buildRelevantCandidates(category, query, localProducts, externalProducts),
+};
 }
 
 module.exports = {

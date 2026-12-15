@@ -109,7 +109,16 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
       setSelectedFeaturedProduct(null);
       if (queryOverride) setSearch(queryOverride);
       const results = await searchBeautyProducts(query);
-      setApiProducts(results);
+
+    console.log(
+      "ONLINE PRODUCT IMAGES:",
+      results.map(p => ({
+      name: p.name,
+      image: p.image
+    }))
+);
+
+  setApiProducts(results);
       void recordSearch(query, results.length).catch((historyError) =>
         console.warn("Could not save search history:", historyError)
       );

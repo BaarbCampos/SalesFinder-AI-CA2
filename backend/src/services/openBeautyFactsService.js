@@ -66,13 +66,20 @@ async function searchBeautyProducts(query) {
 }
 
 function mapProduct(p) {
+  const image =
+    p.image_front_url ||
+    p.image_url ||
+    p.image_front_small_url ||
+    p.selected_images?.front?.display?.en ||
+    "";
+
   return {
     id: p.code || "",
     name: p.product_name || "Unknown product",
     brand: p.brands || "Unknown brand",
     categories: p.categories || "",
     ingredients: p.ingredients_text || "",
-    image: p.image_front_url || p.image_url || p.image_front_small_url || "",
+    image: image.startsWith("//") ? `https:${image}` : image,
     quantity: p.quantity || "",
     countries: p.countries || ""
   };
