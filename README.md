@@ -121,5 +121,5 @@ Expo shows options for opening the app on a device, emulator, or web browser. By
 
 # 11. Project Team
 
-- **Group member 1:** [Full name]
-- **Group member 2:** [Full name]
+- **Group member 1:**  Barbara Campos
+- **Group member 2:** Rubi
