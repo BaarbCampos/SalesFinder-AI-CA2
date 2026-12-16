@@ -132,16 +132,13 @@ export default function HomeScreen({ onOpenAssistant, favourites, onToggleFavour
 
   const filteredProducts = products
     .filter((product) => {
-      const matchesSearch = `${product.name} ${product.brand}`
-        .toLowerCase()
-        .includes(search.toLowerCase());
       const matchesCategory = category === "All" || product.category === category;
       const matchesPrice =
         priceRange === "all" ||
         (priceRange === "under15" && product.price < 15) ||
         (priceRange === "15to50" && product.price >= 15 && product.price <= 50) ||
         (priceRange === "over50" && product.price > 50);
-      return matchesSearch && matchesCategory && matchesPrice;
+      return matchesCategory && matchesPrice;
     })
     .sort((a, b) =>
       sortBy === "priceLow" ? a.price - b.price :

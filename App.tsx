@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { StatusBar } from "expo-status-bar";
 import { View, TouchableOpacity, Text, StyleSheet, Platform } from "react-native";
 import HomeScreen from "./src/screens/HomeScreen";
@@ -6,19 +7,49 @@ import AIAssistantScreen from "./src/screens/AIAssistantScreen";
 import FavouritesScreen from "./src/screens/FavouritesScreen";
 import { Product } from "./src/types/Product";
 import BackHomeButton from "./src/components/BackHomeButton";
+import { products } from "./src/data/products";
+
+const FAVOURITES_STORAGE_KEY = "salesfinder.favouriteProductIds";
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<"home" | "assistant" | "favourites">("home");
   const [favourites, setFavourites] = useState<Product[]>([]);
+  const [favouritesLoaded, setFavouritesLoaded] = useState(false);
   const [homeKey, setHomeKey] = useState(0);
 
   function toggleFavourite(product: Product) {
-    setFavourites(prev =>
-      prev.find(p => p.id === product.id)
+    setFavourites(prev => {
+      const next = prev.some(p => p.id === product.id)
         ? prev.filter(p => p.id !== product.id)
-        : [...prev, product]
-    );
+        : [...prev, product];
+      if (favouritesLoaded) {
+        void AsyncStorage.setItem(FAVOURITES_STORAGE_KEY, JSON.stringify(next.map(item => item.id)))
+          .catch(error => console.warn("Unable to save favourites.", error));
+      }
+      return next;
+    });
   }
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(FAVOURITES_STORAGE_KEY)
+      .then(saved => {
+        if (!active) return;
+        if (saved) {
+          try {
+            const ids: unknown = JSON.parse(saved);
+            if (Array.isArray(ids) && ids.every(id => typeof id === "string")) {
+              setFavourites(ids.map(id => products.find(product => product.id === id)).filter((product): product is Product => Boolean(product)));
+            }
+          } catch (error) {
+            console.warn("Unable to parse saved favourites.", error);
+          }
+        }
+      })
+      .catch(error => console.warn("Unable to load favourites.", error))
+      .finally(() => { if (active) setFavouritesLoaded(true); });
+    return () => { active = false; };
+  }, []);
 
   function navigateTo(screen: "home" | "assistant" | "favourites") {
     if (Platform.OS === "web" && screen !== "home") {
