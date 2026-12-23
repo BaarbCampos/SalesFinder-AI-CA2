@@ -12,3 +12,17 @@ export interface Product {
   rating: number;
   isFavourite: boolean;
 }
+
+export interface BeautyProduct {
+  id: string;
+  name: string;
+  brand: string;
+  categories: string;
+  categoriesTags?: string[];
+  ingredients: string;
+  image: string;
+  quantity: string;
+  countries: string;
+}
+
+export type FavouriteProduct = Product | BeautyProduct;

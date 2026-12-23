@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Image } from "react-native";
-import { Product } from "../types/Product";
+import { FavouriteProduct } from "../types/Product";
 import BackHomeButton from "../components/BackHomeButton";
 
 interface FavouritesScreenProps {
-  favourites: Product[];
-  onToggleFavourite: (product: Product) => void;
+  favourites: FavouriteProduct[];
+  onToggleFavourite: (product: FavouriteProduct) => void;
   onBackHome: () => void;
+  onOpenProduct: (barcode: string) => void;
 }
 
 function FavouriteProductPhoto({ uri }: { uri?: string }) {
@@ -31,7 +32,7 @@ function FavouriteProductPhoto({ uri }: { uri?: string }) {
   );
 }
 
-export default function FavouritesScreen({ favourites, onToggleFavourite, onBackHome }: FavouritesScreenProps) {
+export default function FavouritesScreen({ favourites, onToggleFavourite, onBackHome, onOpenProduct }: FavouritesScreenProps) {
   return (
     <ScrollView style={styles.container}>
       <BackHomeButton onPress={onBackHome} />
@@ -63,11 +64,20 @@ export default function FavouritesScreen({ favourites, onToggleFavourite, onBack
                   <Text style={styles.heart}>❤️</Text>
                 </TouchableOpacity>
               </View>
-              <Text style={styles.description} numberOfLines={3}>{product.description}</Text>
+              <Text style={styles.description} numberOfLines={3}>
+                {"price" in product ? product.description : product.categories || "Product information from Open Beauty Facts."}
+              </Text>
               <View style={styles.productMeta}>
-                <Text style={styles.price}>€{product.price.toFixed(2)}</Text>
-                <Text style={styles.rating}>★ {product.rating}</Text>
+                {"price" in product && (
+                  <Text style={styles.price}>Demo price · €{product.price.toFixed(2)} · not live</Text>
+                )}
+                {"rating" in product && <Text style={styles.rating}>Sample rating · {product.rating}</Text>}
               </View>
+              {!("price" in product) && (
+                <TouchableOpacity style={styles.compareButton} onPress={() => onOpenProduct(product.id)}>
+                  <Text style={styles.compareButtonText}>View details and compare prices</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         ))
@@ -98,5 +108,7 @@ const styles = StyleSheet.create({
   price: { color: "#65483F", fontWeight: "bold", marginTop: 8 },
   rating: { color: "#B18155", marginTop: 8 },
   removeButton: { padding: 4, marginTop: -4, marginRight: -4 },
-  heart: { fontSize: 22 }
+  heart: { fontSize: 22 },
+  compareButton: { alignSelf: "flex-start", backgroundColor: "#F5E8F0", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, marginTop: 10 },
+  compareButtonText: { color: "#65483F", fontWeight: "bold", fontSize: 12 }
 });

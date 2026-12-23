@@ -1,8 +1,35 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+import type { BeautyProduct } from "../types/Product";
+import { createCatalogueSearchCache } from "./catalogueSearchCoordinator";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000";
+export type { BeautyProduct } from "../types/Product";
+
+function resolveApiUrl(): string {
+  const configuredUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (configuredUrl) return configuredUrl.replace(/\/$/, "");
+
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    return `${window.location.protocol}//${window.location.hostname}:3000`;
+  }
+
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (hostUri) {
+    try {
+      return `http://${new URL(`http://${hostUri}`).hostname}:3000`;
+    } catch {
+      // Use the documented localhost fallback when Expo does not expose a valid development host.
+    }
+  }
+
+  return "http://localhost:3000";
+}
+
+const API_URL = resolveApiUrl();
 
 const INSTALLATION_ID_KEY = "salesfinder.installationId";
+const beautySearchCache = createCatalogueSearchCache<BeautyProduct[]>(3 * 60 * 1000, 80);
 
 export interface HistoryEntry {
   id: string;
@@ -53,15 +80,56 @@ export async function recordProductView(product: BeautyProduct): Promise<void> {
   if (!response.ok) throw new Error(data.error || "Unable to save product history.");
 }
 
-export interface BeautyProduct {
+export interface RetailerOffer {
+  retailerId: string;
+  retailerName: string;
+  retailerProductName: string;
+  sizeLabel: string;
+  price: number;
+  currency: string;
+  priceType: "regular" | "sale" | "member";
+  availability: "in_stock" | "out_of_stock" | "unknown";
+  productUrl: string;
+  sourceType: "awin" | "rakuten" | "retailer_api" | "manual" | "sample";
+  verificationStatus: "verified" | "manual" | "sample" | "unverified";
+  verified: boolean;
+  fresh: boolean;
+  lowestVerifiedPrice: boolean;
+  updatedAt: string;
+}
+
+export interface ProductComparison {
+  product: {
+    id: string;
+    barcode: string;
+    brand: string;
+    name: string;
+    variant: string;
+    sizeAmount: number | null;
+    sizeUnit: string | null;
+    sizeLabel: string;
+  } | null;
+  offers: RetailerOffer[];
+}
+
+export interface CommunityPriceObservation {
   id: string;
-  name: string;
-  brand: string;
-  categories: string;
-  ingredients: string;
-  image: string;
-  quantity: string;
-  countries: string;
+  productBarcode: string;
+  price: number;
+  currency: string;
+  date: string;
+  location: { id: string | null; name: string | null; city: string | null; countryCode: string };
+  productSize: string;
+  priceIsDiscounted: boolean;
+  priceWithoutDiscount: number | null;
+  savings: number | null;
+  savingsPercent: number | null;
+  proof: { id: string; type: string | null; date: string | null; filePath: string | null } | null;
+}
+
+export interface PriceDiscoveryItem {
+  product: BeautyProduct;
+  observation: CommunityPriceObservation;
 }
 
 const beautyProductCache = new Map<string, BeautyProduct | null>();
@@ -100,16 +168,39 @@ export async function sendMessageToAI(
   return data.reply;
 }
 
-export async function searchBeautyProducts(query: string): Promise<BeautyProduct[]> {
-  const response = await fetch(
-    `${API_URL}/api/beauty-products/search?q=${encodeURIComponent(query)}`
-  );
+export async function searchBeautyProducts(query: string, category?: string): Promise<BeautyProduct[]> {
+  const normalisedQuery = query.trim().replace(/\s+/g, " ").toLowerCase();
+  const normalisedCategory = category?.trim().toLowerCase() || "";
+  const key = `${normalisedQuery}|${normalisedCategory}`;
+  return beautySearchCache.get(key, async () => {
+    const params = new URLSearchParams({ q: query.trim() });
+    if (normalisedCategory) params.set("category", normalisedCategory);
+    const response = await fetch(`${API_URL}/api/beauty-products/search?${params.toString()}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Search failed.");
+    return (data.products ?? []) as BeautyProduct[];
+  });
+}
 
+export async function getProductComparison(barcode: string): Promise<ProductComparison> {
+  const response = await fetch(`${API_URL}/api/comparisons/${encodeURIComponent(barcode)}`);
   const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Unable to load retailer prices.");
+  return { product: data.product ?? null, offers: data.offers ?? [] };
+}
 
-  if (!response.ok) {
-    throw new Error(data.error || "Search failed.");
-  }
+export async function getCommunityPriceObservations(barcode: string, size: string): Promise<CommunityPriceObservation[]> {
+  if (!size.trim()) return [];
+  const params = new URLSearchParams({ size });
+  const response = await fetch(`${API_URL}/api/community-prices/${encodeURIComponent(barcode)}?${params}`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Unable to load community price observations.");
+  return data.observations ?? [];
+}
 
-  return data.products ?? [];
+export async function getPriceDiscoveryItems(): Promise<PriceDiscoveryItem[]> {
+  const response = await fetch(`${API_URL}/api/community-prices/discover`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Unable to load Irish price observations.");
+  return data.items ?? [];
 }

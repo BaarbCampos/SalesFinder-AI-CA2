@@ -22,13 +22,13 @@ async function getProductByBarcode(req, res) {
 
 async function searchProducts(req, res) {
   try {
-    const query = req.query.q;
-
-    if (!query || !query.trim()) {
-      return res.status(400).json({ success: false, error: "Query is required." });
+    const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const category = typeof req.query.category === "string" ? req.query.category.trim().toLowerCase() : undefined;
+    const validCategories = new Set(["skincare", "makeup", "perfume", "haircare"]);
+    if (category && !validCategories.has(category)) {
+      return res.status(400).json({ success: false, error: "Unsupported product category." });
     }
-
-    const products = await searchBeautyProducts(query.trim());
+    const products = await searchBeautyProducts(query, category);
     return res.json({ success: true, products });
   } catch (error) {
     console.error("Search error:", error.message);

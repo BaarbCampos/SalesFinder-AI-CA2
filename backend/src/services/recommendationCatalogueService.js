@@ -1,5 +1,5 @@
 const pool = require("./db");
-const { searchBeautyProducts } = require("./openBeautyFactsService");
+const { searchBeautyProducts, isRelevantCategory } = require("./openBeautyFactsService");
 
 const categoryPatterns = {
   haircare: /\b(hair|curly|curls|curl|shampoo|conditioner|hairspray|hair\s+spray|mousse|hair\s+gel)\b/i,
@@ -13,13 +13,6 @@ const categoryLabels = {
   skincare: "skincare",
   makeup: "makeup",
   perfume: "perfume",
-};
-
-const categoryTerms = {
-  haircare: /\b(hair|curly|curls|curl|shampoo|conditioner|hairspray|mousse|hair\s+gel|hair\s+care|haircare)\b/i,
-  skincare: /\b(skin|facial|face|moisturiser|moisturizer|cleanser|serum|sunscreen|spf|acne|toner)\b/i,
-  makeup: /\b(make\s*up|cosmetic|lipstick|mascara|foundation|blush|eyeshadow|concealer|lip\s+gloss)\b/i,
-  perfume: /\b(perfume|fragrance|cologne|scent|eau\s+de\s+toilette|eau\s+de\s+parfum|parfum)\b/i,
 };
 
 const productTypeTerms = {
@@ -58,8 +51,11 @@ function getCatalogueText(product) {
 
 function productMatchesCategory(product, category, source) {
   if (source === "demo") return String(product.category || "").toLowerCase() === category;
-  const text = `${product.name || ""} ${product.categories || ""}`.toLowerCase();
-  return categoryTerms[category].test(text);
+  return isRelevantCategory({
+    product_name: product.name,
+    categories: product.categories,
+    categories_tags: product.categoriesTags,
+  }, category);
 }
 
 function getCatalogueSearchQuery(query, category) {
@@ -83,7 +79,7 @@ function buildRelevantCandidates(category, query, localProducts, externalProduct
   const seen = new Set();
   return candidates.filter(product => {
     const text = getCatalogueText(product);
-    const identityText = `${product.name || ""} ${product.categories || ""} ${product.category || ""}`.toLowerCase();
+    const identityText = `${product.name || ""} ${product.categories || ""} ${product.category || ""} ${(product.categoriesTags || []).join(" ")}`.toLowerCase();
     if (typeTerms.length > 0 && !typeTerms.some(term => identityText.includes(term))) return false;
     if (attributeTerms.length > 0 && !attributeTerms.some(term => text.includes(term))) return false;
     const key = `${String(product.name).toLowerCase()}|${String(product.brand || "").toLowerCase()}`;
@@ -98,16 +94,28 @@ async function findRelevantCatalogue(query) {
   if (!category) return null;
 
   let externalProducts = [];
+  let catalogueSearchFailed = false;
   try {
-    externalProducts = await searchBeautyProducts(getCatalogueSearchQuery(query, category));
+    externalProducts = await searchBeautyProducts(getCatalogueSearchQuery(query, category), category);
   } catch (error) {
+    catalogueSearchFailed = true;
     console.warn("Open Beauty Facts recommendation search failed:", error.message);
   }
 
   let localProducts = [];
 try {
-  const [rows] = await pool.execute("SELECT * FROM products");
-  localProducts = rows;
+  const [rows] = await pool.execute(
+    "SELECT id, brand, product_name, variant_description, size_label FROM beauty_products"
+  );
+  localProducts = rows.map(product => ({
+    id: String(product.id),
+    name: [product.product_name, product.variant_description].filter(Boolean).join(" "),
+    brand: product.brand,
+    categories: "",
+    category: "",
+    description: product.size_label || "",
+    tags: [],
+  }));
 } catch (err) {
   console.warn("Could not load products from DB:", err.message);
 }
@@ -115,6 +123,7 @@ try {
 return {
   category,
   categoryLabel: categoryLabels[category],
+  catalogueSearchFailed,
   products: buildRelevantCandidates(category, query, localProducts, externalProducts),
 };
 }

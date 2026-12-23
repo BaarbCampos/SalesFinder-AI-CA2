@@ -13,6 +13,7 @@ test("keeps recommendations in the requested category and product type", () => {
   const externalProducts = [
     { id: "curl-spray", name: "Curl Defining Spray", brand: "Hair Brand", categories: "Hair styling products" },
     { id: "shampoo", name: "Curly Hair Shampoo", brand: "Hair Brand", categories: "Shampoos" },
+    { id: "tagged-haircare", name: "Conditioner", categoriesTags: ["nl:haarverzorging"] },
     { id: "perfume", name: "Eau de Parfum", brand: "Perfume Brand", categories: "Perfumes", description: "A fragrance with a fine spray application, inspired by curls." },
   ];
 
@@ -24,6 +25,9 @@ test("keeps recommendations in the requested category and product type", () => {
   );
 
   assert.deepEqual(candidates.map(product => product.id), ["curl-spray"]);
+
+  const multilingualCandidates = buildRelevantCandidates("haircare", "Show haircare products", [], externalProducts);
+  assert.ok(multilingualCandidates.some(product => product.id === "tagged-haircare"));
 });
 
 test("keeps historical skincare terms out of a moisturiser search", () => {

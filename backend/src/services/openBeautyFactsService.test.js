@@ -1,0 +1,84 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { searchBeautyProducts, CATEGORY_TAGS } = require("./openBeautyFactsService");
+
+test("search excludes invalid records and ranks complete products with images and sizes first", async t => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => new Response(JSON.stringify({ products: [
+    { code: "1234567890123", product_name: "Hydrating Face Cream", brands: "Brand A" },
+    { code: "1234567890124", product_name: "Hydrating Face Cream", brands: "Brand A", image_front_url: "https://img.test/cream.jpg", quantity: "50 ml" },
+    { code: "1234567890125", product_name: "Unknown", brands: "Brand A", image_url: "https://img.test/unknown.jpg" },
+    { code: "bad-barcode", product_name: "Face Cream", brands: "Brand A", image_url: "https://img.test/invalid.jpg" },
+    { code: "1234567890126", product_name: "Face Cream", brands: "Unknown", image_url: "https://img.test/unknown-brand.jpg" },
+    { code: "1234567890127", product_name: "Hydrating Face Lotion", categories: "nl:Huidverzorging" },
+  ] }), { status: 200 });
+  t.after(() => { global.fetch = originalFetch; });
+
+  const products = await searchBeautyProducts("face cream", "skincare");
+  assert.deepEqual(products.map(product => product.id), ["1234567890124", "1234567890126", "1234567890127", "1234567890123"]);
+  assert.equal(products[0].name, "Hydrating Face Cream");
+  assert.equal(products[0].brand, "Brand A");
+  assert.equal(products[0].quantity, "50 ml");
+  assert.equal(products[1].brand, "");
+  assert.equal(products[3].image, "");
+  assert.equal(products[3].quantity, "");
+});
+
+test("category filters exclude records that do not match the requested product type", async t => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => new Response(JSON.stringify({ products: [
+    { code: "1234567890123", product_name: "Floral Eau de Parfum", brands: "Brand A", categories: "Perfumes", image_url: "https://img.test/perfume.jpg" },
+    { code: "1234567890124", product_name: "Hydrating Face Cream", brands: "Brand B", categories: "Face creams", image_url: "https://img.test/cream.jpg" },
+  ] }), { status: 200 });
+  t.after(() => { global.fetch = originalFetch; });
+
+  const products = await searchBeautyProducts("beauty", "skincare");
+  assert.deepEqual(products.map(product => product.name), ["Hydrating Face Cream"]);
+});
+
+test("empty search retrieves each category through structured multilingual category tags", async t => {
+  const originalFetch = global.fetch;
+  const categories = ["skincare", "makeup", "perfume", "haircare"];
+  const requestedTags = [];
+  global.fetch = async input => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/api/v2/search");
+    const tags = url.searchParams.get("categories_tags") || "";
+    requestedTags.push(tags);
+    const categoryIndex = requestedTags.length - 1;
+    const category = categories[categoryIndex];
+    const tag = CATEGORY_TAGS[category][0];
+    return new Response(JSON.stringify({ products: [{
+      code: `123456789012${categoryIndex}`,
+      product_name: `Real ${category} product`,
+      brands: "",
+      categories_tags: [tag],
+    }] }), { status: 200 });
+  };
+  t.after(() => { global.fetch = originalFetch; });
+
+  for (const [index, category] of categories.entries()) {
+    const products = await searchBeautyProducts("", category);
+    assert.equal(products.length, 1);
+    assert.equal(products[0].brand, "");
+    assert.deepEqual(products[0].categoriesTags, [CATEGORY_TAGS[category][0]]);
+    assert.ok(requestedTags[index].includes(CATEGORY_TAGS[category][0]));
+  }
+});
+
+test("empty All search requests the general catalogue without a category filter", async t => {
+  const originalFetch = global.fetch;
+  global.fetch = async input => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/api/v2/search");
+    assert.equal(url.searchParams.has("categories_tags"), false);
+    return new Response(JSON.stringify({ products: [
+      { code: "1234567890123", product_name: "Product without a brand", brands: null },
+    ] }), { status: 200 });
+  };
+  t.after(() => { global.fetch = originalFetch; });
+
+  const products = await searchBeautyProducts("");
+  assert.equal(products.length, 1);
+  assert.equal(products[0].brand, "");
+});

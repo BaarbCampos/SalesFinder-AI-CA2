@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "expo-router";
 import {
   View,
   Text,
@@ -20,6 +21,7 @@ interface ChatMessage {
 }
 
 export default function AIAssistantScreen() {
+  const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
@@ -119,6 +121,9 @@ export default function AIAssistantScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={styles.header}>
+        <TouchableOpacity style={styles.homeButton} onPress={() => router.replace("/")} accessibilityRole="button" accessibilityLabel="Back to Home">
+          <Text style={styles.homeButtonText}>‹ Back to Home</Text>
+        </TouchableOpacity>
         <Text style={styles.title}>AI Beauty Assistant</Text>
         <Text style={styles.subtitle}>
           Your personal beauty shopping assistant
@@ -235,6 +240,8 @@ const styles = StyleSheet.create({
     padding: 22,
     backgroundColor: "#F5E8F0"
   },
+  homeButton: { alignSelf: "flex-start", paddingVertical: 5, paddingRight: 10, marginBottom: 5 },
+  homeButtonText: { color: "#65483F", fontSize: 13, fontWeight: "700" },
   title: {
     fontSize: 24,
     fontWeight: "bold",

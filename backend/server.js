@@ -8,6 +8,8 @@ const productRoutes = require("./src/routes/productRoutes");
 const recommendationRoutes = require("./src/routes/recommendationRoutes");
 const beautyProductRoutes = require("./src/routes/beautyProductRoutes");
 const historyRoutes = require("./src/routes/historyRoutes");
+const comparisonRoutes = require("./src/routes/comparisonRoutes");
+const communityPriceRoutes = require("./src/routes/communityPriceRoutes");
 const { getHistory } = require("./src/services/historyService");
 const { findRelevantCatalogue } = require("./src/services/recommendationCatalogueService");
 
@@ -35,6 +37,8 @@ app.use("/api/products", productRoutes);
 app.use("/api/recommendations", recommendationRoutes);
 app.use("/api/beauty-products", beautyProductRoutes);
 app.use("/api/history", historyRoutes);
+app.use("/api/comparisons", comparisonRoutes);
+app.use("/api/community-prices", communityPriceRoutes);
 
 app.post("/api/chat", async (req, res) => {
   try {

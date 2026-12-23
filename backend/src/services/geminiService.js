@@ -31,7 +31,10 @@ function parseSelectedIds(responseText, allowedIds) {
 
 async function generateBeautyResponse(message, history = [], userHistory = [], recommendationCatalogue = null) {
   if (recommendationCatalogue && recommendationCatalogue.products.length === 0) {
-    return `Our current catalogue doesn't contain a suitable ${recommendationCatalogue.categoryLabel} product for that request yet. Would you like to explore another category, such as skincare, makeup, or perfume?`;
+    if (recommendationCatalogue.catalogueSearchFailed) {
+      return "I couldn't check the live product catalogue right now. Please try your search again in a moment.";
+    }
+    return `I checked the current catalogue and didn't find a suitable ${recommendationCatalogue.categoryLabel} product for that request. You can try another search or explore skincare, makeup, perfume, or haircare.`;
   }
   if (!ai) throw new Error("GEMINI_API_KEY is missing from .env");
   const historyText = history
@@ -125,7 +128,7 @@ Available product catalogue:
 ${JSON.stringify(productCatalogue, null, 2)}
 
 Rules:
-- Help users discover skincare, makeup and perfumes.
+- Help users discover skincare, makeup, perfume, and haircare.
 - Recommend only products from the catalogue above.
 - Never invent products, prices or availability.
 - All prices are in euros.
