@@ -17,10 +17,41 @@ import { createLatestRequestGuard } from "../services/catalogueSearchCoordinator
 type Category = "All" | "Skincare" | "Makeup" | "Perfume" | "Haircare";
 const CATEGORIES: Category[] = ["All", "Skincare", "Makeup", "Perfume", "Haircare"];
 
-function ProductPhoto({ uri }: { uri: string }) {
+const FEATURED_BARCODE = "3337875917872";
+// Exact 150 ml product photo supplied by Open Beauty Facts contributors.
+const FEATURED_IMAGE_URL = "https://images.openbeautyfacts.org/images/products/333/787/591/7872/front_en.8.400.jpg";
+
+function ProductPhoto({ uri, featured = false }: { uri: string; featured?: boolean }) {
   const [failed, setFailed] = useState(false);
-  if (!uri || failed) return <View style={styles.imagePlaceholder}><Text style={styles.muted}>No image</Text></View>;
-  return <Image source={{ uri }} style={styles.productImage} resizeMode="contain" onError={() => setFailed(true)} />;
+  const [usingFeaturedFallback, setUsingFeaturedFallback] = useState(featured && !uri);
+
+  useEffect(() => {
+    setFailed(false);
+    setUsingFeaturedFallback(featured && !uri);
+  }, [uri, featured]);
+
+  const imageUri = usingFeaturedFallback ? FEATURED_IMAGE_URL : uri;
+  if (!imageUri || failed) {
+    return (
+      <View style={[styles.imagePlaceholder, featured && styles.featuredImagePlaceholder]}>
+        <Text style={styles.muted}>No image</Text>
+      </View>
+    );
+  }
+  return (
+    <Image
+      source={{ uri: imageUri }}
+      style={[styles.productImage, featured && styles.featuredProductImage]}
+      resizeMode="contain"
+      onError={() => {
+        if (featured && !usingFeaturedFallback) {
+          setUsingFeaturedFallback(true);
+        } else {
+          setFailed(true);
+        }
+      }}
+    />
+  );
 }
 
 export default function HomeScreen({
@@ -33,6 +64,7 @@ export default function HomeScreen({
   onToggleFavourite: (product: FavouriteProduct) => void;
 }) {
   const router = useRouter();
+  const [featuredProduct, setFeaturedProduct] = useState<BeautyProduct | null>(null);
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<Category>("All");
   const [activeSearch, setActiveSearch] = useState({ query: "", category: "All" as Category });
@@ -82,6 +114,24 @@ export default function HomeScreen({
     return () => { active = false; };
   }, [loadFirstPage]);
 
+  useEffect(() => {
+    let active = true;
+
+    void searchBeautyProductPage(FEATURED_BARCODE, undefined, 1)
+      .then(result => {
+        if (!active) return;
+        const exactMatch = result.products.find(product => product.id === FEATURED_BARCODE);
+        setFeaturedProduct(exactMatch ?? null);
+      })
+      .catch(() => {
+        // Keep the featured card usable even when the catalogue image lookup fails.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function loadMore() {
     if (loading || loadingMoreRef.current || !hasMore || !page) return;
     loadingMoreRef.current = true;
@@ -119,6 +169,10 @@ export default function HomeScreen({
     router.push({ pathname: "/product/[barcode]", params: { barcode: product.id } });
   }
 
+  function openFeaturedProduct() {
+    router.push({ pathname: "/product/[barcode]", params: { barcode: FEATURED_BARCODE } });
+  }
+
   const header = (
     <View>
       <View style={styles.brandRow}>
@@ -129,6 +183,47 @@ export default function HomeScreen({
           <Text style={styles.favouritesLabel}>Favourites{favourites.length ? ` (${favourites.length})` : ""}</Text>
         </TouchableOpacity>
       </View>
+
+      <TouchableOpacity
+        style={styles.featuredCard}
+        onPress={openFeaturedProduct}
+        accessibilityRole="button"
+        accessibilityLabel="Open La Roche-Posay Anthelios UVMUNE 400 product details and retailer price comparison"
+      >
+        <View style={styles.featuredTopLine}>
+          <Text style={styles.featuredLabel}>FEATURED PRICE COMPARISON</Text>
+          <Text style={styles.featuredBadge}>2 retailers</Text>
+        </View>
+
+        <View style={styles.featuredProductRow}>
+          <ProductPhoto uri={featuredProduct?.image ?? ""} featured />
+          <View style={styles.featuredInfo}>
+            <Text style={styles.featuredBrandName}>LA ROCHE-POSAY</Text>
+            <Text style={styles.featuredName}>Anthelios UVMUNE 400</Text>
+            <Text style={styles.featuredMeta}>Face & Body Hydrating Milk</Text>
+            <Text style={styles.featuredMeta}>150 ml · Barcode {FEATURED_BARCODE}</Text>
+          </View>
+        </View>
+
+        <View style={styles.featuredPriceRow}>
+          <View style={styles.featuredPriceItem}>
+            <Text style={styles.featuredRetailer}>Roches Pharmacy</Text>
+            <Text style={styles.featuredPrice}>€24.99</Text>
+            <Text style={styles.featuredLowest}>Lowest recorded</Text>
+          </View>
+          <View style={styles.featuredPriceItem}>
+            <Text style={styles.featuredRetailer}>CH Tralee</Text>
+            <Text style={styles.featuredPrice}>€25.00</Text>
+            <Text style={styles.featuredDifference}>€0.01 more</Text>
+          </View>
+        </View>
+
+        <Text style={styles.featuredPriceNote}>
+          Manually checked on 26 Dec 2026. These are recorded observations, not live prices; retailers may have changed them.
+        </Text>
+        <Text style={styles.featuredPhotoCredit}>Product photo: Open Beauty Facts contributors (CC BY-SA).</Text>
+        <Text style={styles.featuredLink}>View full product details and comparison ›</Text>
+      </TouchableOpacity>
 
       <Text style={styles.heading}>Find your beauty product</Text>
       <Text style={styles.intro}>Search the Open Beauty Facts catalogue. Product details stay available even when no price observations exist.</Text>
@@ -231,6 +326,26 @@ const styles = StyleSheet.create({
   logoMark: { width: 43, height: 43, borderRadius: 14, backgroundColor: "#65483F", alignItems: "center", justifyContent: "center" },
   logoMarkText: { color: "white", fontWeight: "800", fontSize: 13, letterSpacing: 0.4 },
   brandText: { flex: 1, minWidth: 0 },
+  featuredCard: { backgroundColor: "white", marginTop: 17, padding: 14, borderRadius: 18, borderWidth: 1, borderColor: "#E6D8D0" },
+  featuredTopLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
+  featuredLabel: { color: "#8B5E83", fontSize: 10, fontWeight: "800", letterSpacing: 0.7 },
+  featuredBadge: { color: "#65483F", backgroundColor: "#F5E8F0", borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5, fontSize: 10, fontWeight: "700" },
+  featuredProductRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  featuredProductImage: { width: 88, height: 104, borderRadius: 12, backgroundColor: "#F7F1ED" },
+  featuredImagePlaceholder: { width: 88, height: 104 },
+  featuredInfo: { flex: 1, minWidth: 0 },
+  featuredBrandName: { color: "#A17C70", fontWeight: "800", fontSize: 10, letterSpacing: 0.4 },
+  featuredName: { color: "#493B36", fontWeight: "800", fontSize: 17, lineHeight: 22, marginTop: 4 },
+  featuredMeta: { color: "#837873", fontSize: 11, lineHeight: 16, marginTop: 4 },
+  featuredPriceRow: { flexDirection: "row", gap: 9, marginTop: 14 },
+  featuredPriceItem: { flex: 1, minWidth: 0, backgroundColor: "#FAF8F5", borderRadius: 12, borderWidth: 1, borderColor: "#EEE5DE", padding: 10 },
+  featuredRetailer: { color: "#65483F", fontSize: 10, fontWeight: "700" },
+  featuredPrice: { color: "#493B36", fontSize: 21, fontWeight: "800", marginTop: 5 },
+  featuredLowest: { color: "#4D765E", fontSize: 9, fontWeight: "700", marginTop: 4 },
+  featuredDifference: { color: "#837873", fontSize: 9, marginTop: 4 },
+  featuredPriceNote: { color: "#837873", fontSize: 10, lineHeight: 15, marginTop: 10 },
+  featuredPhotoCredit: { color: "#A19791", fontSize: 9, lineHeight: 13, marginTop: 4 },
+  featuredLink: { color: "#65483F", fontSize: 12, fontWeight: "800", marginTop: 11 },
   logo: { fontSize: 21, fontWeight: "800", color: "#65483F" },
   subtitle: { color: "#8D817A", marginTop: 2, fontSize: 11 },
   favouritesButton: { alignItems: "center", paddingHorizontal: 3, minWidth: 65 },
