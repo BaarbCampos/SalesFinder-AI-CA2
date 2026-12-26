@@ -1,34 +1,60 @@
 # SalesFinder AI
 
-**SalesFinder AI** is a beauty product discovery and price comparison application focused on the Irish market.
+**Beauty product discovery and price comparison for the Irish market.**
 
-The application allows users to discover real beauty products, explore skincare, makeup, perfumes and haircare, and compare manually checked retailer prices when matching price observations are available.
+SalesFinder AI helps users discover skincare, makeup, perfume and haircare products, view product information, and compare manually checked prices from Irish retailers when matching observations are available.
 
-The goal is to help users identify where a beauty product has the lowest recorded price and access the retailer's product page.
+The application combines public beauty product data, historical community price observations and a manual retailer-price workflow. It does not claim to show live retailer prices or stock availability.
+
+## Screenshots
+
+### Home — featured price comparison
+
+The Home screen highlights the La Roche-Posay comparison so users can immediately see how the price comparison feature works.
+
+<p align="center">
+  <img src="docs/screenshots/05-Home-Featured-Price-Comparison.webp" alt="SalesFinder AI Home screen with the featured La Roche-Posay price comparison" width="100%" />
+</p>
+
+### Product search and categories
+
+<p align="center">
+  <img src="docs/screenshots/02-Product-Search-MISSHA.webp" alt="Product search results for MISSHA" width="49%" />
+  <img src="docs/screenshots/01-Haircare-Category-Results.webp" alt="Haircare category results" width="49%" />
+</p>
+
+### Favourites and AI Beauty Assistant
+
+<p align="center">
+  <img src="docs/screenshots/03-Favourites-Screen.webp" alt="Favourites screen" width="49%" />
+  <img src="docs/screenshots/04-AI-Beauty-Assistant-Results.webp" alt="AI Beauty Assistant response" width="49%" />
+</p>
 
 ## Contributors
 
-- Barbara Campos
-- Ruby Souza
+- **Barbara Campos**
+- **Ruby Souza**
 
-## Main Features
+## Main features
 
-### Product Discovery
-- Search real beauty products using the Open Beauty Facts database.
-- Browse products by category: Skincare, Makeup, Perfume and Haircare.
-- Search by product name or brand.
-- View product images, brands, descriptions, barcodes and available sizes.
+### Product discovery
+
+- Search the Open Beauty Facts catalogue by product name or brand.
+- Browse **Skincare**, **Makeup**, **Perfume** and **Haircare** categories.
+- View available product images, brand names, barcodes, descriptions and pack sizes.
 - Browse products even when no price observations are available.
 
-### Retailer Price Comparison
-- Compare manually checked prices from supported Irish retailers.
-- Match products using exact barcodes and product sizes.
-- Sort comparable prices from lowest to highest.
-- Highlight the lowest observed price when at least two different retailers have valid observations in the same currency.
-- Display retailer names, prices, currencies, check dates and product links.
-- Keep historical price records for reference.
+### Retailer price comparison
 
-Supported retailers:
+- Compare manually checked retailer prices when matching records are available.
+- Match products by exact barcode and exact pack size.
+- Compare prices only within the same currency; EUR and GBP are kept separate.
+- Sort qualifying prices from lowest to highest.
+- Show the retailer, recorded price, currency, check date and product-page link when supplied.
+- Highlight the lowest recorded price only when at least two distinct retailers have comparable observations.
+
+The CSV importer is configured for these retailers:
+
 - Boots Ireland
 - Superdrug
 - Brown Thomas
@@ -36,99 +62,69 @@ Supported retailers:
 - Roches Pharmacy
 - CH Tralee
 
-Retailer records do not imply live retailer integrations or partnerships.
+These retailer records do **not** mean that live retailer feeds or partnerships are connected. In this project, retailer prices are added through the manual CSV workflow.
 
-### Current Price Comparison Demonstration
+### Price comparison example
 
-The project successfully demonstrated a real manual price comparison for:
+The project includes a manually checked comparison for:
 
-**Product:** La Roche-Posay Anthelios UVMUNE 400 Face & Body Hydrating Milk
+**La Roche-Posay Anthelios UVMUNE 400 Face & Body Hydrating Milk**  
+Brand: LA ROCHE-POSAY · Barcode: `3337875917872` · Size: 150 ml
 
-- Barcode: 3337875917872
-- Size: 150 ml
-- Brand: LA ROCHE-POSAY
-
-| Retailer | Observed Price |
+| Retailer | Recorded price |
 |---|---:|
-| Roches Pharmacy | €24.99 |
+| Roches Pharmacy | **€24.99** |
 | CH Tralee | €25.00 |
 
-**Lowest observed price:** €24.99 at Roches Pharmacy.
+**Lowest recorded price:** €24.99 at Roches Pharmacy.  
+**Difference:** €0.01.  
+**Checked:** 26 December 2026.
 
-**Difference:** €0.01.
+These are dated manual observations, not live prices. Retailers may change prices or availability after the check date.
 
-Both observations were manually checked on 26 December 2026.
+### Open Prices historical observations
 
-These are historical manually checked observations, not live prices or confirmed current stock.
+Open Prices provides community-reported price observations. Where matching data is available, the app can show the price, currency, observation date, shop or location, and source information.
 
-### Open Beauty Facts Integration
-
-Open Beauty Facts provides the product catalogue, including:
-- Product names and brands.
-- Barcodes.
-- Product images.
-- Categories.
-- Product quantities and sizes.
-
-The integration uses public API endpoints and does not require a paid subscription or API key.
-
-### Open Prices Integration
-
-Open Prices provides community-reported historical price observations.
-
-The application displays available observations with:
-- Price and currency.
-- Observation date.
-- Shop or location.
-- Available discount information.
-- Source attribution.
-
-Open Prices observations are kept separate from manually checked retailer prices. They do not confirm current retailer prices or product availability.
-
-Open Prices data is provided under the Open Database License (ODbL 1.0), with attribution in the application.
+Open Prices records are displayed separately from manually checked retailer prices. Historical community observations are not live retailer offers and do not confirm current stock.
 
 ### AI Beauty Assistant
 
-The application includes an AI Beauty Assistant powered by Google Gemini.
+The AI Beauty Assistant uses the Google Gemini API to answer beauty-related questions and provide product suggestions across skincare, makeup, perfume and haircare. A Gemini API key is required for AI responses.
 
-It supports beauty-related questions and product recommendations across:
-- Skincare
-- Makeup
-- Perfume
-- Haircare
+### Other features
 
-A Gemini API key is required to use AI responses.
+- Favourites saved locally with AsyncStorage.
+- Recent search and product-view activity.
+- Product detail views.
+- Category browsing and paginated product results.
 
-### Other Features
+## Data sources and APIs
 
-- Favourites saved locally using AsyncStorage.
-- Recent search and product-view history.
-- Product detail pages.
-- Category browsing.
-- Expo Router navigation.
+| Service | How SalesFinder AI uses it |
+|---|---|
+| [Open Beauty Facts](https://world.openbeautyfacts.org/) | Product catalogue information, including names, brands, barcodes, images, categories and sizes when available. |
+| [Open Prices](https://prices.openfoodfacts.org/) | Historical, community-reported price observations. |
+| [Google Gemini](https://ai.google.dev/gemini-api/docs) | AI Beauty Assistant responses. |
 
-## Price Matching and Comparison Rules
+Open Beauty Facts and Open Prices public read endpoints do not require a paid subscription or API key. Gemini requires an API key configured on the backend.
 
-SalesFinder AI follows strict matching rules to avoid incorrect comparisons.
+## Price matching rules
 
-- Products must have the same barcode.
-- Product sizes and normalized units must match exactly.
-- EUR and GBP prices are compared separately.
-- Two observations from the same retailer do not count as a comparison between different retailers.
-- Prices are sorted from lowest to highest within the same currency.
-- A lowest-price label is displayed only when at least two distinct retailers have comparable observations.
+To avoid comparing different products by mistake:
 
-When only one retailer has a recorded price, the application explains that more observations are needed.
+1. The barcode must match exactly.
+2. The pack size and normalized unit must match exactly.
+3. Prices are compared only in the same currency. EUR and GBP are never mixed or automatically converted.
+4. A comparison requires records from at least two different retailers.
+5. Prices are sorted from lowest to highest within the same currency.
+6. If only one retailer has a valid record, the app explains that there is not enough data for a comparison.
 
-Manually checked retailer observations are labelled **MANUALLY CHECKED** and include their check date.
+Manual retailer observations are labelled **MANUALLY CHECKED** and include their check date. They are not automatically refreshed and may become outdated.
 
-They are not automatically updated and may become outdated.
+## Manual retailer price import
 
-## Manual Retailer Price Import
-
-SalesFinder AI includes a CSV-based workflow for adding manually checked retailer prices.
-
-The CSV template is located at:
+Retailer prices are added using a local CSV file. The committed template is:
 
 `backend/data/manual-retailer-prices.template.csv`
 
@@ -136,97 +132,69 @@ Copy it to:
 
 `backend/data/manual-retailer-prices.csv`
 
-The local populated CSV is excluded from Git through `.gitignore`.
+The populated local CSV is excluded from Git by `.gitignore`. Do not commit the filled CSV or your `.env` file.
 
-Each record supports:
+The CSV supports the product barcode, name, brand, exact size and unit, retailer, store location, observed price, currency, product URL, check date/time and evidence reference.
 
-- Product barcode.
-- Product name.
-- Brand.
-- Exact size and unit.
-- Retailer.
-- Store location.
-- Actual price.
-- Currency.
-- Product page URL.
-- Date and time checked.
-- Evidence reference.
+The importer validates product details against Open Beauty Facts, checks the barcode and size, and records the product, retailer mapping and price observation in a database transaction. It also avoids duplicate observations.
 
-The importer validates product information against Open Beauty Facts, creates the canonical product when it can verify the exact barcode and size, and stores the retailer mapping and price observation in a database transaction.
-
-It also prevents duplicate observations.
-
-To import prices, open a terminal in the `backend` directory and run:
+From the `backend` directory, run:
 
 ```powershell
 npm run prices:import
 ```
 
-Only genuine manually checked prices should be entered.
+Only enter prices that have actually been checked. The application does not scrape retailer websites or generate fictional prices.
 
-The application does not scrape retailer websites or generate fictional prices.
+## Technology stack
 
-## Technology Stack
-
-### Frontend
+**Frontend**
 - React Native
 - Expo
 - Expo Router
 - TypeScript
 
-### Backend
+**Backend and database**
 - Node.js
 - Express.js
-- MySQL
-- mysql2
+- MySQL 8
+- `mysql2`
 
-### External Services
+**External services**
 - Open Beauty Facts API
 - Open Prices API
 - Google Gemini API
 
-### Local Storage
-- AsyncStorage for favourites.
-- Backend JSON storage for recent activity.
+**Local and application storage**
+- AsyncStorage for favourites on the device.
+- A backend JSON file for recent activity, associated with the app installation ID.
+- MySQL for product, retailer and manual price-observation records.
 
 ## Requirements
 
-- Node.js
-- npm
-- MySQL 8.0 or compatible version for database functionality.
-- Google Gemini API key for AI Assistant functionality.
+- Node.js and npm.
+- MySQL 8.0 or a compatible version for database features.
+- A Google Gemini API key for the AI Beauty Assistant.
 
-Open Beauty Facts and Open Prices public read requests do not require paid subscriptions or API keys.
+## Installation and configuration
 
-## Installation and Configuration
-
-Clone the repository:
+Clone the repository and install the frontend dependencies:
 
 ```powershell
 git clone https://github.com/BaarbCampos/SalesFinder-AI-CA2.git
 cd SalesFinder-AI-CA2
-```
-
-Install frontend dependencies:
-
-```powershell
 npm install
 ```
 
-Install backend dependencies:
+Install backend dependencies and create the local environment file:
 
 ```powershell
 cd backend
 npm install
-```
-
-Create the backend environment file:
-
-```powershell
 Copy-Item .env.example .env
 ```
 
-Configure `backend/.env` with your own local settings:
+Edit `backend/.env` with your own local settings:
 
 ```env
 PORT=3000
@@ -240,89 +208,87 @@ DB_NAME=salesfinder
 
 Never commit `.env` or real credentials to GitHub.
 
-## Database Setup
+## Database setup
 
-Create the MySQL database if it does not already exist:
+Create the database in MySQL if it does not already exist:
 
 ```sql
 CREATE DATABASE IF NOT EXISTS salesfinder;
 ```
 
-From the `backend` directory, run the database migration:
+From the `backend` directory, apply the database migrations:
 
 ```powershell
 npm run db:migrate
 ```
 
-The migration creates the required product, retailer and price observation tables and applies the additional retailer comparison migrations.
+The migrations create the product, retailer and price-observation tables and apply the additional retailer comparison changes. Existing database records are preserved.
 
-Existing database records are preserved.
+## Running the application
 
-## Running the Application
-
-### Start the Backend
-
-From the `backend` directory:
+**1. Start the backend** from the `backend` directory:
 
 ```powershell
 npm start
 ```
 
-The backend runs on port 3000 by default.
+The backend uses port `3000` by default.
 
-### Start the Frontend
-
-Open a second terminal in the project root:
+**2. Start the frontend** in a second terminal from the project root:
 
 ```powershell
 npx expo start
 ```
 
-Press `w` to open the web application in the browser.
-
-Alternatively:
+Press `w` to open the web application in a browser. Alternatively, run:
 
 ```powershell
 npx expo start --web
 ```
 
-Keep the backend terminal running while using the application.
+Keep the backend terminal running while using the app.
 
-## Testing
+## Tests and checks
 
-Run backend tests:
+Run backend tests from the `backend` directory:
 
 ```powershell
-cd backend
 npm test
 ```
 
-Run TypeScript checks from the project root:
+Run TypeScript checks and lint from the project root:
 
 ```powershell
 npx tsc --noEmit
-```
-
-Run lint:
-
-```powershell
 npm run lint
 ```
 
-## Current Limitations
+## Current limitations
 
-- Irish Open Prices coverage depends on community submissions.
-- Many beauty products do not have Irish price observations.
-- Manually checked retailer prices must be entered and updated through the CSV workflow.
-- No automatic or authorized live retailer price feeds are connected.
+- Irish Open Prices data depends on community submissions and may be limited.
+- Many catalogue products do not have Irish price observations.
+- Manually checked retailer prices must be added and updated through the CSV workflow.
+- No automatic or authorised live retailer price feeds are connected.
 - Historical observations do not guarantee current prices or stock availability.
-- Product information from Open Beauty Facts can be incomplete.
-- AI responses require a configured Gemini API key.
+- Open Beauty Facts product records may have incomplete information or missing images.
+- AI responses require a configured Gemini API key and should be treated as suggestions, not guaranteed facts.
 
-## Repository
+## Project repository
 
-GitHub: https://github.com/BaarbCampos/SalesFinder-AI-CA2
+[SalesFinder AI — GitHub repository](https://github.com/BaarbCampos/SalesFinder-AI-CA2)
+
+## References
+
+- [Open Beauty Facts](https://world.openbeautyfacts.org/)
+- [Open Beauty Facts API documentation](https://openbeautyfacts.github.io/openbeautyfacts-server/api/)
+- [Open Prices API](https://prices.openfoodfacts.org/api)
+- [Open Prices API documentation](https://github.com/openfoodfacts/open-prices/blob/main/API.md)
+- [Google Gemini API documentation](https://ai.google.dev/gemini-api/docs)
+- [Expo documentation](https://docs.expo.dev/)
+- [React Native documentation](https://reactnative.dev/docs/getting-started)
+
+Open Prices data is provided under the Open Database License (ODbL 1.0). Source attribution is included in the application where the data is displayed.
 
 ## License
 
-See the repository's LICENSE file. Open Prices data attribution and licensing requirements are respected in the application.
+See the repository's `LICENSE` file for the project's licence information.
