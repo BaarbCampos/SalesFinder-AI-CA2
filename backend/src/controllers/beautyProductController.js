@@ -22,7 +22,8 @@ async function getProductByBarcode(req, res) {
 
 async function searchProducts(req, res) {
   try {
-    const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const rawQuery = typeof req.query.query === "string" ? req.query.query : req.query.q;
+    const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
     const category = typeof req.query.category === "string" ? req.query.category.trim().toLowerCase() : undefined;
     const validCategories = new Set(["skincare", "makeup", "perfume", "haircare"]);
     if (category && !validCategories.has(category)) {

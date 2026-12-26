@@ -64,7 +64,7 @@ export default function ProductDetailsScreen() {
         void recordProductView(productResult.value).catch(error => console.warn("Could not save product view:", error));
       } else {
         setProductError(productResult.status === "rejected"
-          ? "Unable to load this product. Please try again."
+          ? productResult.reason instanceof Error ? productResult.reason.message : "Unable to load this product. Please try again."
           : "Product not found in Open Beauty Facts.");
       }
       setProductLoading(false);
@@ -79,8 +79,8 @@ export default function ProductDetailsScreen() {
 
       void getCommunityPriceObservations(barcode, size).then(observations => {
         if (active) setCommunityObservations(observations);
-      }).catch(() => {
-        if (active) setCommunityError("Community price observations are unavailable right now.");
+      }).catch(error => {
+        if (active) setCommunityError(error instanceof Error ? error.message : "Community price observations are unavailable right now.");
       }).finally(() => {
         if (active) setCommunityLoading(false);
       });
@@ -97,7 +97,11 @@ export default function ProductDetailsScreen() {
 
   const isFavourite = favourites.some(item => !("price" in item) && item.id === barcode);
 
-  const distinctLocationCount = new Set(communityObservations.map(item => item.location.id).filter(Boolean)).size;
+  const distinctLocationCount = new Set(communityObservations.map(item => {
+    if (item.location.id) return `id:${item.location.id}`;
+    const name = [item.location.name, item.location.city].filter(Boolean).join(" ").trim().toLowerCase();
+    return name ? `name:${name}` : null;
+  }).filter(Boolean)).size;
   const canComparePrices = communityObservations.length >= 2 && distinctLocationCount >= 2;
   const displayedObservations = [...communityObservations].sort(canComparePrices
     ? (a, b) => a.price - b.price || b.date.localeCompare(a.date)

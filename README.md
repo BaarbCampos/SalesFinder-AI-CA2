@@ -5,7 +5,7 @@ SalesFinder AI is an Irish beauty product discovery app with community-reported 
 ## Contributors
 
 - Barbara Campos
-- Ruby Sosa
+- Ruby Souza
 
 ## What the app does
 
@@ -19,9 +19,9 @@ Open Prices records are community-reported historical observations. They are not
 
 ## Price matching and comparison
 
-Open Prices and Open Beauty Facts have separate roles: Open Prices supplies observations; Open Beauty Facts supplies catalogue product details. Price observations are accepted only for an exact barcode, Ireland (`IE`), EUR currency, and Open Beauty Facts product source. A product's observed pack size must exactly match the requested product size; different sizes are never treated as equivalent.
+Open Prices and Open Beauty Facts have separate roles: Open Prices supplies observations; Open Beauty Facts supplies catalogue product details. Price observations are accepted only for an exact barcode, Ireland (`IE`), and EUR currency. Each discovered barcode must resolve to the matching Open Beauty Facts product, and its observed pack size must exactly match the product size; different sizes are never treated as equivalent.
 
-Observations are called a comparison only when there are at least two records from distinct Open Prices location IDs. Comparable observations sort from lowest to highest. One observation is shown as insufficient data to compare; zero matching observations are shown as none found. A discount and savings are shown only when the source provides a valid previous price greater than the observed price. These records remain historical community reports, not live offers or stock confirmation.
+Observations are called a comparison only when there are at least two records from distinct Open Prices locations. Comparable observations sort from lowest to highest. One observation is shown as insufficient data to compare; zero matching observations are shown as none found. A discount and savings are shown only when the source provides a valid previous price greater than the observed price and marks the record as discounted. These records remain historical community reports, not live offers or stock confirmation.
 
 Open Prices data attribution is provided in the app. Open Prices data is licensed under ODbL 1.0; see the [Open Prices API](https://prices.openfoodfacts.org/api/v1) for the public data source.
 

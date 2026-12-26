@@ -3,6 +3,7 @@ const BASE_URL = "https://world.openbeautyfacts.org/api/v3";
 const SEARCH_URL = "https://world.openbeautyfacts.org/cgi/search.pl";
 const STRUCTURED_SEARCH_URL = "https://world.openbeautyfacts.org/api/v2/search";
 const SEARCH_PAGE_SIZE = "50";
+const { fetchWithTimeout } = require("./fetchWithTimeout");
 
 const FIELDS = [
   "code",
@@ -19,17 +20,17 @@ const FIELDS = [
 ].join(",");
 
 const CATEGORY_TAGS = {
-  skincare: ["nl:Skincare", "en:skincare", "en:skin-care-products", "fr:soins-du-visage", "nl:huidverzorging"],
-  makeup: ["en:makeup", "en:cosmetics", "nl:lipmake-up", "fr:maquillage", "de:make-up"],
-  perfume: ["en:perfumes", "en:perfume", "en:fragrances", "fr:parfums", "nl:parfums", "de:parfum"],
-  haircare: ["en:Haircare", "en:haircare", "en:hair-care", "fr:soins-capillaires", "nl:haarverzorging", "de:haarpflege"],
+  skincare: ["en:skincare", "en:skin-care", "en:skin-care-products", "en:face-care", "en:face-creams", "en:facial-creams", "en:facial-cleansers", "fr:soins-du-visage", "fr:soins-de-la-peau", "nl:huidverzorging", "de:hautpflege", "es:cuidado-de-la-piel", "it:prodotti-per-la-cura-della-pelle"],
+  makeup: ["en:makeup", "en:make-up", "en:makeup-products", "en:make-up-products", "en:eyes-makeup", "en:eye-makeup", "en:lip-makeup", "en:lips-makeup", "en:nail-makeup", "en:nails-makeup", "nl:lipmake-up", "fr:maquillage", "de:make-up", "es:maquillaje", "it:trucco"],
+  perfume: ["en:perfumes", "en:perfume", "en:fragrances", "en:eau-de-parfum", "en:eau-de-toilette", "fr:parfums", "nl:parfums", "de:parfum", "es:perfumes", "it:profumi"],
+  haircare: ["en:haircare", "en:hair-care", "en:hair-products", "en:hair-styling-products", "en:hair-gel", "en:hair-masks", "en:hair-oils", "en:shampoos", "en:hair-conditioners", "fr:soins-capillaires", "nl:haarverzorging", "de:haarpflege", "es:cuidado-del-cabello", "it:prodotti-per-capelli"],
 };
 
-const CATEGORY_SYNONYMS = {
-  skincare: ["skincare", "skin care", "skin-care", "huidverzorging", "gezichtsreiniging", "hautpflege", "gesichtspflege", "soin du visage", "soins du visage", "soin de la peau", "face care", "face cleanser", "skin cleanser", "face", "facial", "cream", "lotion", "moisturiser", "moisturizer", "cleanser", "serum", "sunscreen", "spf", "toner"],
-  makeup: ["makeup", "make-up", "make up", "cosmetic", "maquillage", "lipmake-up", "lip makeup", "augen-make-up", "lipstick", "mascara", "foundation", "blush", "eyeshadow", "concealer", "lip gloss"],
-  perfume: ["perfume", "perfumes", "fragrance", "fragrances", "cologne", "scent", "parfum", "parfums", "eau de toilette", "eau de parfum", "herenparfum"],
-  haircare: ["haircare", "hair care", "hair-care", "hair", "cheveux", "capillaire", "haarverzorging", "haarpflege", "soins capillaires", "shampoo", "conditioner", "hairspray", "mousse", "scalp", "curl"],
+const CATEGORY_SLUGS = {
+  skincare: ["skincare", "skin-care", "skin-care-products", "face-care", "face-creams", "facial-creams", "facial-cleansers", "soins-du-visage", "soins-de-la-peau", "huidverzorging", "hautpflege", "cuidado-de-la-piel", "prodotti-per-la-cura-della-pelle"],
+  makeup: ["makeup", "make-up", "makeup-products", "make-up-products", "eyes-makeup", "eye-makeup", "lip-makeup", "lips-makeup", "nail-makeup", "nails-makeup", "lipmake-up", "maquillage", "maquillaje", "trucco"],
+  perfume: ["perfumes", "perfume", "fragrances", "eau-de-parfum", "eau-de-toilette", "parfums", "parfum", "profumi"],
+  haircare: ["haircare", "hair-care", "hair-products", "hair-styling-products", "hair-gel", "hair-masks", "hair-oils", "shampoos", "hair-conditioners", "soins-capillaires", "haarverzorging", "haarpflege", "cuidado-del-cabello", "prodotti-per-capelli"],
 };
 
 async function getBeautyProductByBarcode(barcode) {
@@ -39,7 +40,7 @@ async function getBeautyProductByBarcode(barcode) {
 
   const url = `${BASE_URL}/product/${barcode}.json?fields=${FIELDS}`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithTimeout(url, {
     headers: { "User-Agent": "SalesFinderAI/1.0 (student project)" }
   });
 
@@ -69,7 +70,14 @@ const CATEGORY_PATTERNS = {
 };
 
 function inferCategory(query) {
-  return Object.entries(CATEGORY_PATTERNS).find(([, pattern]) => pattern.test(query))?.[0] || null;
+  const normalised = normalizeCategorySlug(query);
+  const exactCategory = Object.entries(CATEGORY_SLUGS).find(([, slugs]) => slugs.includes(normalised))?.[0];
+  return exactCategory || Object.entries(CATEGORY_PATTERNS).find(([, pattern]) => pattern.test(query))?.[0] || null;
+}
+
+function normalizeCategorySlug(value) {
+  return String(value || "").trim().toLowerCase().replace(/^[a-z]{2,3}:/, "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function hasUsableName(value) {
@@ -109,19 +117,20 @@ function getProductQuality(product) {
 }
 
 function isRelevantCategory(product, category) {
-  if (!category || !CATEGORY_SYNONYMS[category]) return true;
+  if (!category || !CATEGORY_SLUGS[category]) return true;
   const tags = Array.isArray(product.categories_tags) ? product.categories_tags : [];
-  const acceptedTags = new Set((CATEGORY_TAGS[category] || []).map(tag => tag.toLowerCase()));
-  if (tags.some(tag => acceptedTags.has(String(tag).toLowerCase()))) return true;
-  const text = [product.product_name, product.categories, ...tags].filter(Boolean).join(" ").toLowerCase();
-  return CATEGORY_SYNONYMS[category].some(term => text.includes(term));
+  const normalisedTags = new Set(tags.map(normalizeCategorySlug));
+  const matchingCategories = Object.entries(CATEGORY_SLUGS)
+    .filter(([, slugs]) => slugs.some(slug => normalisedTags.has(slug)))
+    .map(([matchedCategory]) => matchedCategory);
+  return matchingCategories.length === 1 && matchingCategories[0] === category;
 }
 
-function mapSearchResults(products, category, trustStructuredCategory = false) {
+function mapSearchResults(products, category) {
   return (products || [])
     .filter(product => hasValidBarcode(product.code))
     .filter(product => hasUsableName(product.product_name))
-    .filter(product => trustStructuredCategory || isRelevantCategory(product, category))
+    .filter(product => isRelevantCategory(product, category))
     .sort((a, b) => getProductQuality(b) - getProductQuality(a))
     .map(mapProduct);
 }
@@ -135,16 +144,20 @@ async function searchStructuredCatalogue(category) {
   if (category && CATEGORY_TAGS[category]) {
     params.set("categories_tags", CATEGORY_TAGS[category].join("|"));
   }
-  const response = await fetch(`${STRUCTURED_SEARCH_URL}?${params}`, {
+  const response = await fetchWithTimeout(`${STRUCTURED_SEARCH_URL}?${params}`, {
     headers: { "User-Agent": "SalesFinderAI/1.0 (student project)" },
   });
   if (!response.ok) throw new Error(`Open Beauty Facts search failed (HTTP ${response.status}).`);
   const data = await response.json();
-  return mapSearchResults(data.products, category, Boolean(category && CATEGORY_TAGS[category]));
+  return mapSearchResults(data.products, category);
 }
 
 async function searchBeautyProductsByCategory(query, category = inferCategory(query)) {
   const searchTerm = typeof query === "string" ? query.trim() : "";
+  const exactCategory = inferCategory(searchTerm);
+  if (exactCategory && CATEGORY_SLUGS[exactCategory].includes(normalizeCategorySlug(searchTerm))) {
+    return searchStructuredCatalogue(exactCategory);
+  }
   if (!searchTerm) return searchStructuredCatalogue(category);
 
   const params = new URLSearchParams({
@@ -156,7 +169,7 @@ async function searchBeautyProductsByCategory(query, category = inferCategory(qu
     fields: FIELDS
   });
 
-  const response = await fetch(`${SEARCH_URL}?${params}`, {
+  const response = await fetchWithTimeout(`${SEARCH_URL}?${params}`, {
     headers: { "User-Agent": "SalesFinderAI/1.0 (student project)" }
   });
 

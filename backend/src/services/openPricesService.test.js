@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { getCommunityPriceObservations, sameSize, sameProductSize, preparePriceComparison } = require("./openPricesService");
+const { getCommunityPriceObservations, getLatestIrishPriceObservations, sameSize, sameProductSize, preparePriceComparison } = require("./openPricesService");
 
 function item(overrides = {}) {
   return {
@@ -19,7 +19,7 @@ function item(overrides = {}) {
   };
 }
 
-test("Open Prices observations require exact barcode, Irish EUR OBF record and exact pack size", async t => {
+test("Open Prices observations require exact barcode, Irish EUR and exact pack size without a source restriction", async t => {
   const originalFetch = global.fetch;
   t.after(() => { global.fetch = originalFetch; });
   global.fetch = async input => {
@@ -27,7 +27,7 @@ test("Open Prices observations require exact barcode, Irish EUR OBF record and e
     assert.equal(url.searchParams.get("product_code"), "3337875917872");
     assert.equal(url.searchParams.get("location__osm_address_country_code"), "ie");
     assert.equal(url.searchParams.get("currency"), "EUR");
-    assert.equal(url.searchParams.get("product__source"), "obf");
+    assert.equal(url.searchParams.has("product__source"), false);
     return new Response(JSON.stringify({ items: [
       item(),
       item({ id: 9, product: { code: "3337875917872", source: "obf", product_quantity: 50, product_quantity_unit: "ml" } }),
@@ -53,12 +53,36 @@ test("discount is withheld unless the previous source price is higher", async t 
   const originalFetch = global.fetch;
   t.after(() => { global.fetch = originalFetch; });
   global.fetch = async () => new Response(JSON.stringify({
-    items: [item({ price_without_discount: 20, price_is_discounted: true })], pages: 1,
+    items: [item({ price_without_discount: 26, price_is_discounted: false })], pages: 1,
   }), { status: 200 });
   const [observation] = await getCommunityPriceObservations("3337875917872", "150 ml");
   assert.equal(observation.priceIsDiscounted, false);
   assert.equal(observation.priceWithoutDiscount, null);
   assert.equal(observation.savings, null);
+});
+
+test("discovery walks available pages and keeps eligible observations from any source", async t => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  const requestedPages = [];
+  global.fetch = async input => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    requestedPages.push(Number(url.searchParams.get("page")));
+    assert.equal(url.searchParams.get("location__osm_address_country_code"), "ie");
+    assert.equal(url.searchParams.get("currency"), "EUR");
+    assert.equal(url.searchParams.has("product__source"), false);
+    const page = Number(url.searchParams.get("page"));
+    return new Response(JSON.stringify({ items: [item({
+      id: page,
+      product_code: `33378759178${page}2`,
+      product: { code: `33378759178${page}2`, source: "other-source", product_quantity: 150, product_quantity_unit: "ml" },
+      date: `2026-08-${String(20 + page).padStart(2, "0")}`,
+    })], pages: 4 }), { status: 200 });
+  };
+  const observations = await getLatestIrishPriceObservations();
+  assert.deepEqual(requestedPages, [1, 2, 3, 4]);
+  assert.equal(observations.length, 4);
+  assert.deepEqual(observations.map(observation => observation.date), ["2026-08-24", "2026-08-23", "2026-08-22", "2026-08-21"]);
 });
 
 test("pack sizes are exact and do not treat different quantities as equivalents", () => {

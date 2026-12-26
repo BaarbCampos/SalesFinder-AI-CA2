@@ -195,7 +195,7 @@ export default function AIAssistantScreen() {
           style={styles.input}
           value={input}
           onChangeText={setInput}
-          placeholder="Ask about skincare, makeup or perfume..."
+          placeholder="Ask about skincare, makeup, perfume or haircare..."
           placeholderTextColor="#999"
           multiline
           maxLength={1000}

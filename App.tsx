@@ -1,12 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { StatusBar } from "expo-status-bar";
 import { Stack } from "expo-router";
-import { FavouriteProduct, Product } from "./src/types/Product";
+import { FavouriteProduct } from "./src/types/Product";
 import { products } from "./src/data/products";
-
-const FAVOURITES_STORAGE_KEY = "salesfinder.favouriteProducts.v2";
-const LEGACY_FAVOURITES_STORAGE_KEY = "salesfinder.favouriteProductIds";
+import { loadFavourites as loadStoredFavourites, saveFavourites, toggleFavourite as toggleStoredFavourite } from "./src/services/favouritesStore";
 
 interface FavouritesContextValue {
   favourites: FavouriteProduct[];
@@ -14,34 +13,6 @@ interface FavouritesContextValue {
 }
 
 const FavouritesContext = createContext<FavouritesContextValue | null>(null);
-
-function normaliseFavourite(value: unknown): FavouriteProduct | null {
-  if (typeof value !== "object" || value === null) return null;
-  const item = value as Record<string, unknown>;
-  if (typeof item.id !== "string" || typeof item.name !== "string" || typeof item.brand !== "string") return null;
-
-  if (
-    typeof item.price === "number" && typeof item.category === "string"
-    && typeof item.description === "string" && typeof item.rating === "number"
-  ) {
-    return item as unknown as Product;
-  }
-
-  return {
-    id: item.id,
-    name: item.name,
-    brand: item.brand,
-    categories: typeof item.categories === "string" ? item.categories : "",
-    ingredients: typeof item.ingredients === "string" ? item.ingredients : "",
-    image: typeof item.image === "string" ? item.image : "",
-    quantity: typeof item.quantity === "string" ? item.quantity : "",
-    countries: typeof item.countries === "string" ? item.countries : "",
-  };
-}
-
-function favouriteKey(product: FavouriteProduct): string {
-  return `${"price" in product ? "sample" : "beauty-facts"}:${product.id}`;
-}
 
 export function useFavourites(): FavouritesContextValue {
   const context = useContext(FavouritesContext);
@@ -58,21 +29,8 @@ export default function App() {
 
     async function loadFavourites() {
       try {
-        const saved = await AsyncStorage.getItem(FAVOURITES_STORAGE_KEY);
-        if (saved !== null) {
-          const parsed: unknown = JSON.parse(saved);
-          if (Array.isArray(parsed) && active) {
-            setFavourites(parsed.map(normaliseFavourite).filter((product): product is FavouriteProduct => product !== null));
-          }
-          return;
-        }
-
-        const legacySaved = await AsyncStorage.getItem(LEGACY_FAVOURITES_STORAGE_KEY);
-        if (!legacySaved || !active) return;
-        const ids: unknown = JSON.parse(legacySaved);
-        if (Array.isArray(ids) && ids.every(id => typeof id === "string")) {
-          setFavourites(ids.map(id => products.find(product => product.id === id)).filter((product): product is Product => Boolean(product)));
-        }
+        const saved = await loadStoredFavourites(AsyncStorage, products);
+        if (active) setFavourites(saved);
       } catch (error) {
         console.warn("Unable to load saved favourites.", error);
       } finally {
@@ -86,15 +44,17 @@ export default function App() {
 
   useEffect(() => {
     if (!favouritesLoaded) return;
-    void AsyncStorage.setItem(FAVOURITES_STORAGE_KEY, JSON.stringify(favourites))
+    void saveFavourites(AsyncStorage, favourites)
       .catch(error => console.warn("Unable to save favourites.", error));
   }, [favourites, favouritesLoaded]);
 
   function toggleFavourite(product: FavouriteProduct) {
-    const key = favouriteKey(product);
-    setFavourites(previous => previous.some(item => favouriteKey(item) === key)
-      ? previous.filter(item => favouriteKey(item) !== key)
-      : [...previous, product]);
+    if (!favouritesLoaded) return;
+    setFavourites(previous => toggleStoredFavourite(previous, product));
+  }
+
+  if (!favouritesLoaded) {
+    return <View style={styles.loading}><ActivityIndicator size="large" color="#65483F" /></View>;
   }
 
   return (
@@ -107,3 +67,5 @@ export default function App() {
     </FavouritesContext.Provider>
   );
 }
+
+const styles = StyleSheet.create({ loading: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#FAF8F5" } });

@@ -1,7 +1,8 @@
 const API_BASE = "https://prices.openfoodfacts.org/api/v1";
 const PAGE_SIZE = 100;
-const MAX_PAGES = 20;
-const MIN_REQUEST_INTERVAL_MS = 550;
+const MAX_DISCOVERY_PAGES = 20;
+const MIN_REQUEST_INTERVAL_MS = 600;
+const { fetchWithTimeout } = require("./fetchWithTimeout");
 
 let requestQueue = Promise.resolve();
 let lastRequestAt = 0;
@@ -12,11 +13,16 @@ function wait(ms) {
 
 async function rateLimitedFetch(url) {
   const task = requestQueue.then(async () => {
-    const remaining = MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt);
-    if (remaining > 0) await wait(remaining);
-    const response = await fetch(url, { headers: { "User-Agent": "SalesFinderAI/1.0 (public read-only Open Prices client)" } });
-    lastRequestAt = Date.now();
-    return response;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const remaining = MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt);
+      if (remaining > 0) await wait(remaining);
+      const response = await fetchWithTimeout(url, { headers: { "User-Agent": "SalesFinderAI/1.0 (public read-only Open Prices client)" } }, 20000);
+      lastRequestAt = Date.now();
+      if (response.status !== 429 || attempt === 2) return response;
+      const retryAfterSeconds = Number(response.headers.get("retry-after"));
+      await wait(Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0 ? retryAfterSeconds * 1000 : 2000);
+    }
+    throw new Error("Open Prices rate limit retry failed.");
   });
   requestQueue = task.catch(() => {});
   return task;
@@ -63,7 +69,7 @@ function validDate(value) {
 function mapObservation(item, barcode) {
   const price = Number(item.price);
   const previous = Number(item.price_without_discount);
-  const hasDiscount = Number.isFinite(previous) && previous > price && Number.isFinite(price) && price > 0;
+  const hasDiscount = item.price_is_discounted === true && Number.isFinite(previous) && previous > price && Number.isFinite(price) && price > 0;
   const location = item.location || {};
   const proof = item.proof || {};
   return {
@@ -92,9 +98,8 @@ function hasEligibleIrishPrice(item, barcode) {
   const product = item.product || {};
   return (!barcode || String(item.product_code || product.code || "") === barcode)
     && (!barcode || String(product.code || item.product_code || "") === barcode)
-    && product.source === "obf"
     && String(item.currency || "").toUpperCase() === "EUR"
-    && item.location?.osm_address_country_code?.toLowerCase() === "ie"
+    && String(item.location?.osm_address_country_code || "").toLowerCase() === "ie"
     && item.duplicate_of == null
     && Number.isFinite(Number(item.price)) && Number(item.price) > 0
     && validDate(item.date);
@@ -125,7 +130,12 @@ function mapAndDeduplicate(items, barcode, expectedSize) {
 }
 
 function preparePriceComparison(observations) {
-  const locations = new Set(observations.map(item => item.location?.id).filter(Boolean));
+  const locations = new Set(observations.map(item => {
+    const id = item.location?.id;
+    if (id) return `id:${id}`;
+    const name = [item.location?.name, item.location?.city].filter(Boolean).join(" ").trim().toLowerCase();
+    return name ? `name:${name}` : null;
+  }).filter(Boolean));
   const canCompare = observations.length >= 2 && locations.size >= 2;
   const sorted = [...observations].sort(canCompare
     ? (a, b) => a.price - b.price || b.date.localeCompare(a.date)
@@ -145,12 +155,11 @@ async function getCommunityPriceObservations(barcode, expectedSize) {
   const items = [];
   let page = 1;
   let pages = 1;
-  while (page <= pages && page <= MAX_PAGES) {
+  while (page <= pages) {
     const params = new URLSearchParams({
       product_code: barcode,
       "location__osm_address_country_code": "ie",
       currency: "EUR",
-      "product__source": "obf",
       "duplicate_of__isnull": "true",
       size: String(PAGE_SIZE),
       page: String(page),
@@ -170,11 +179,10 @@ async function getLatestIrishPriceObservations() {
   const observations = [];
   let page = 1;
   let pages = 1;
-  while (page <= pages && page <= 3) {
+  while (page <= pages && page <= MAX_DISCOVERY_PAGES) {
     const params = new URLSearchParams({
       "location__osm_address_country_code": "ie",
       currency: "EUR",
-      "product__source": "obf",
       "duplicate_of__isnull": "true",
       ordering: "-date",
       size: String(PAGE_SIZE),

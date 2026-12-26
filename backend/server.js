@@ -64,10 +64,12 @@ app.post("/api/chat", async (req, res) => {
 
   } catch (error) {
     console.error("Gemini error:", error.message);
-
-    res.status(500).json({
+    const missingApiKey = String(error.message || "").includes("GEMINI_API_KEY is missing");
+    res.status(missingApiKey ? 503 : 502).json({
       success: false,
-      error: "Unable to generate a response. Please try again."
+      error: missingApiKey
+        ? "The AI assistant is not configured. Add GEMINI_API_KEY to backend/.env."
+        : "The AI assistant could not complete that request. Please try again."
     });
   }
 });

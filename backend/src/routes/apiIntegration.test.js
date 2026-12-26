@@ -76,6 +76,7 @@ test("health and Open Beauty Facts search endpoints respond through Express", as
             product_name: "Curl Defining Spray",
             brands: "Sample Haircare",
             categories: "Hair styling products",
+            categories_tags: ["en:hair-care"],
             ingredients_text: "Water",
             image_url: "https://images.example.test/curl-spray.jpg",
             quantity: "150 ml",
@@ -104,7 +105,21 @@ test("health and Open Beauty Facts search endpoints respond through Express", as
   assert.equal(searchBody.products[0].name, "Curl Defining Spray");
   assert.equal(searchBody.products[0].ingredients, "Water");
 
-  for (const [query, expectedName] of [["CeraVe", "Foaming Facial Cleanser"], ["skincare", "Moisturising Cream"]]) {
+  for (const [category, expectedName] of [["makeup", "Real makeup catalogue product"], ["perfume", "Real perfume catalogue product"], ["haircare", "Real haircare catalogue product"], ["skincare", "Real skincare catalogue product"]]) {
+    const response = await fetch(`${baseUrl}/api/beauty-products/search?query=${category}`);
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.ok(body.products.length > 0);
+    assert.ok(body.products.every(product => product.name === expectedName));
+    if (category === "makeup") assert.ok(body.products.every(product => !/hair|shampoo|curl/i.test(product.name)));
+  }
+  const legacyQueryResponse = await fetch(`${baseUrl}/api/beauty-products/search?q=makeup`);
+  const legacyQueryBody = await legacyQueryResponse.json();
+  assert.equal(legacyQueryResponse.status, 200);
+  assert.ok(legacyQueryBody.products.length > 0);
+  assert.ok(legacyQueryBody.products.every(product => product.name === "Real makeup catalogue product"));
+
+  for (const [query, expectedName] of [["CeraVe", "Foaming Facial Cleanser"], ["skincare", "Real skincare catalogue product"]]) {
     const response = await fetch(`${baseUrl}/api/beauty-products/search?q=${encodeURIComponent(query)}`);
     const body = await response.json();
     assert.equal(response.status, 200);

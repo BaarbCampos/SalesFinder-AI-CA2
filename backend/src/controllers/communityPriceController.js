@@ -6,17 +6,16 @@ const {
 } = require("../services/openPricesService");
 const { getBeautyProductByBarcode } = require("../services/openBeautyFactsService");
 
-const DISCOVERY_PRODUCT_LIMIT = 24;
+const DISCOVERY_ENRICHMENT_CONCURRENCY = 8;
 
 async function discoverPricedProducts(req, res) {
   try {
     const observations = await getLatestIrishPriceObservations();
     const barcodes = [...new Set(observations.map(item => item.productBarcode))]
-      .filter(barcode => /^\d{8,14}$/.test(barcode))
-      .slice(0, DISCOVERY_PRODUCT_LIMIT);
+      .filter(barcode => /^\d{8,14}$/.test(barcode));
     const productsByBarcode = new Map();
-    for (let index = 0; index < barcodes.length; index += 3) {
-      const batch = await Promise.all(barcodes.slice(index, index + 3).map(async barcode => {
+    for (let index = 0; index < barcodes.length; index += DISCOVERY_ENRICHMENT_CONCURRENCY) {
+      const batch = await Promise.all(barcodes.slice(index, index + DISCOVERY_ENRICHMENT_CONCURRENCY).map(async barcode => {
         try {
           return await getBeautyProductByBarcode(barcode);
         } catch (error) {
@@ -28,7 +27,7 @@ async function discoverPricedProducts(req, res) {
     }
     const items = observations.flatMap(observation => {
       const product = productsByBarcode.get(observation.productBarcode);
-      if (!product || !product.name.trim() || !product.brand.trim() || !product.quantity.trim()) return [];
+      if (!product || !product.name.trim() || !product.quantity.trim()) return [];
       if (!sameProductSize(product.quantity, observation.productSize)) return [];
       return [{ product, observation }];
     });
@@ -39,7 +38,7 @@ async function discoverPricedProducts(req, res) {
     });
   } catch (error) {
     console.error("Open Prices discovery error:", error.message);
-    return res.status(502).json({ success: false, error: "Irish price discovery is unavailable right now." });
+    return res.status(502).json({ success: false, error: `Irish price discovery is unavailable: ${error.message || "please try again."}` });
   }
 }
 
@@ -64,7 +63,7 @@ async function getCommunityPrices(req, res) {
     });
   } catch (error) {
     console.error("Open Prices lookup error:", error.message);
-    return res.status(502).json({ success: false, error: "Community price observations are unavailable right now." });
+    return res.status(502).json({ success: false, error: `Community price observations are unavailable: ${error.message || "please try again."}` });
   }
 }
 

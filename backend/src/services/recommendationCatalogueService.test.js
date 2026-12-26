@@ -6,13 +6,16 @@ const { parseSelectedIds } = require("./geminiService");
 test("detects haircare intent before generic product types such as spray", () => {
   assert.equal(detectRequestedCategory("Can you find me a curly hair spray?"), "haircare");
   assert.equal(getCatalogueSearchQuery("Can you find me a curly hair spray?", "haircare"), "curly spray");
+  assert.equal(getCatalogueSearchQuery("Recommend one suitable haircare product for curly hair.", "haircare"), "curly");
   assert.equal(detectRequestedCategory("Recommend a floral perfume"), "perfume");
+  assert.equal(detectRequestedCategory("Find a moisturiser for dry skin"), "skincare");
+  assert.equal(detectRequestedCategory("Recommend a lipstick"), "makeup");
 });
 
 test("keeps recommendations in the requested category and product type", () => {
   const externalProducts = [
-    { id: "curl-spray", name: "Curl Defining Spray", brand: "Hair Brand", categories: "Hair styling products" },
-    { id: "shampoo", name: "Curly Hair Shampoo", brand: "Hair Brand", categories: "Shampoos" },
+    { id: "curl-spray", name: "Curl Defining Spray", brand: "Hair Brand", categories: "Hair styling products", categoriesTags: ["en:hair-care"] },
+    { id: "shampoo", name: "Curly Hair Shampoo", brand: "Hair Brand", categories: "Shampoos", categoriesTags: ["en:hair-care"] },
     { id: "tagged-haircare", name: "Conditioner", categoriesTags: ["nl:haarverzorging"] },
     { id: "perfume", name: "Eau de Parfum", brand: "Perfume Brand", categories: "Perfumes", description: "A fragrance with a fine spray application, inspired by curls." },
   ];

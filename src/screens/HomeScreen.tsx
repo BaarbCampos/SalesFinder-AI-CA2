@@ -36,18 +36,6 @@ function displayDate(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IE");
 }
 
-function matchesCategory(product: BeautyProduct, category: Category): boolean {
-  if (category === "All") return true;
-  const text = `${product.name} ${product.categories} ${(product.categoriesTags || []).join(" ")}`.toLowerCase();
-  const synonyms: Record<Exclude<Category, "All">, string[]> = {
-    Skincare: ["skincare", "skin care", "huidverzorging", "gezichtsreiniging", "hautpflege", "gesichtspflege", "soin du visage", "soins du visage", "soin de la peau", "face", "facial", "cream", "lotion", "serum", "cleanser", "sunscreen", "spf", "toner"],
-    Makeup: ["makeup", "make-up", "make up", "cosmetic", "maquillage", "lipmake-up", "lipstick", "mascara", "foundation", "blush", "eyeshadow", "concealer", "gloss"],
-    Perfume: ["perfume", "perfumes", "fragrance", "fragrances", "cologne", "scent", "parfum", "parfums", "eau de toilette", "eau de parfum", "herenparfum"],
-    Haircare: ["haircare", "hair care", "hair-care", "cheveux", "capillaire", "haarverzorging", "haarpflege", "soins capillaires", "shampoo", "conditioner", "hairspray", "mousse", "scalp", "curl"],
-  };
-  return synonyms[category].some(term => text.includes(term));
-}
-
 function ProductPhoto({ uri }: { uri: string }) {
   const [failed, setFailed] = useState(false);
   if (!uri || failed) {
@@ -68,7 +56,7 @@ export default function HomeScreen({
   const router = useRouter();
   const [mode, setMode] = useState<"prices" | "catalogue">("prices");
   const [query, setQuery] = useState("");
-  const [selectedCategories, setSelectedCategories] = useState<Exclude<Category, "All">[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<Category>("All");
   const [priceItems, setPriceItems] = useState<PriceDiscoveryItem[]>([]);
   const [catalogueProducts, setCatalogueProducts] = useState<BeautyProduct[]>([]);
   const [priceLoading, setPriceLoading] = useState(true);
@@ -87,8 +75,8 @@ export default function HomeScreen({
         if (item.product.id && !latestByBarcode.has(item.product.id)) latestByBarcode.set(item.product.id, item);
       }
       setPriceItems([...latestByBarcode.values()]);
-    } catch {
-      setPriceError("Irish price observations are unavailable right now. Please try again.");
+    } catch (error) {
+      setPriceError(error instanceof Error ? error.message : "Irish price observations are unavailable right now. Please try again.");
       setPriceItems([]);
     } finally {
       setPriceLoading(false);
@@ -100,14 +88,12 @@ export default function HomeScreen({
     return () => clearTimeout(task);
   }, [loadPriceDiscovery]);
 
-  async function loadCatalogue(searchTerm: string, categories: Exclude<Category, "All">[]) {
+  async function loadCatalogue(searchTerm: string, category: Category) {
     const requestId = catalogueRequestGuard.next();
     setCatalogueLoading(true);
     setCatalogueError("");
     try {
-      const groups = categories.length
-        ? await Promise.all(categories.map(value => searchBeautyProducts(searchTerm, value.toLowerCase())))
-        : [await searchBeautyProducts(searchTerm)];
+      const groups = [await searchBeautyProducts(searchTerm, category === "All" ? undefined : category.toLowerCase())];
       if (!catalogueRequestGuard.isCurrent(requestId)) return;
       const unique = new Map<string, BeautyProduct>();
       groups.flat().forEach(product => {
@@ -115,10 +101,10 @@ export default function HomeScreen({
       });
       setCatalogueProducts([...unique.values()]);
       if (searchTerm) void recordSearch(searchTerm, unique.size).catch(() => {});
-    } catch {
+    } catch (error) {
       if (!catalogueRequestGuard.isCurrent(requestId)) return;
       setCatalogueProducts([]);
-      setCatalogueError("Open Beauty Facts search is unavailable right now.");
+      setCatalogueError(error instanceof Error ? error.message : "Open Beauty Facts search is unavailable right now.");
     } finally {
       if (catalogueRequestGuard.isCurrent(requestId)) setCatalogueLoading(false);
     }
@@ -126,13 +112,10 @@ export default function HomeScreen({
 
   function runCatalogueSearch() {
     setMode("catalogue");
-    void loadCatalogue(query.trim(), selectedCategories);
+    void loadCatalogue(query.trim(), selectedCategory);
   }
 
-  const visiblePriceItems = useMemo(
-    () => priceItems.filter(item => selectedCategories.length === 0 || selectedCategories.some(value => matchesCategory(item.product, value))),
-    [priceItems, selectedCategories],
-  );
+  const visiblePriceItems = priceItems;
 
   function openProduct(product: BeautyProduct) {
     void recordProductView(product).catch(() => {});
@@ -140,13 +123,10 @@ export default function HomeScreen({
   }
 
   function toggleCategory(value: Category) {
-    const nextCategories = value === "All"
-      ? []
-      : selectedCategories.includes(value)
-        ? selectedCategories.filter(item => item !== value)
-        : [...selectedCategories, value];
-    setSelectedCategories(nextCategories);
-    if (mode === "catalogue") void loadCatalogue(query.trim(), nextCategories);
+    setSelectedCategory(value);
+    setMode("catalogue");
+    setQuery("");
+    void loadCatalogue("", value);
   }
 
   const discoveryMode = mode === "prices";
@@ -163,12 +143,12 @@ export default function HomeScreen({
       <Text style={styles.intro}>Browse historical community-reported prices matched to real products by barcode and size.</Text>
 
       <View style={styles.modeRow}>
-        <TouchableOpacity style={[styles.modeButton, discoveryMode && styles.modeButtonSelected]} onPress={() => setMode("prices")}>
+        <TouchableOpacity style={[styles.modeButton, discoveryMode && styles.modeButtonSelected]} onPress={() => { setSelectedCategory("All"); setMode("prices"); }}>
           <Text style={[styles.modeText, discoveryMode && styles.modeTextSelected]}>Price observations</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.modeButton, !discoveryMode && styles.modeButtonSelected]} onPress={() => {
           setMode("catalogue");
-          void loadCatalogue(query.trim(), selectedCategories);
+          void loadCatalogue(query.trim(), selectedCategory);
         }}>
           <Text style={[styles.modeText, !discoveryMode && styles.modeTextSelected]}>Search products</Text>
         </TouchableOpacity>
@@ -192,8 +172,8 @@ export default function HomeScreen({
 
       <View style={styles.categoryRow}>
         {CATEGORIES.map(value => (
-          <TouchableOpacity key={value} onPress={() => toggleCategory(value)} style={[styles.categoryChip, (value === "All" ? selectedCategories.length === 0 : selectedCategories.includes(value)) && styles.categoryChipSelected]}>
-            <Text style={[styles.categoryText, (value === "All" ? selectedCategories.length === 0 : selectedCategories.includes(value)) && styles.categoryTextSelected]}>{value}</Text>
+          <TouchableOpacity key={value} onPress={() => toggleCategory(value)} style={[styles.categoryChip, selectedCategory === value && styles.categoryChipSelected]}>
+            <Text style={[styles.categoryText, selectedCategory === value && styles.categoryTextSelected]}>{value}</Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -207,15 +187,20 @@ export default function HomeScreen({
           <Text style={styles.section}>Products with Irish price observations</Text>
           <Text style={styles.historicalNotice}>Historical community-reported prices. Not live retailer offers or stock confirmation.</Text>
           {priceLoading ? <ActivityIndicator size="large" color="#65483F" style={styles.loader} /> : null}
-          {!priceLoading && priceError ? <Text style={styles.empty}>{priceError}</Text> : null}
+          {!priceLoading && priceError ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.empty}>{priceError}</Text>
+              <TouchableOpacity style={styles.browseButton} onPress={() => { void loadPriceDiscovery(); }}>
+                <Text style={styles.browseButtonText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
           {!priceLoading && !priceError && visiblePriceItems.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Text style={styles.empty}>{selectedCategories.length
-                ? "No products in this category have an Irish price observation yet."
-                : "No products with Irish price observations were found."}</Text>
+              <Text style={styles.empty}>No products with Irish price observations were found. Choose a category to browse products.</Text>
               <TouchableOpacity style={styles.browseButton} onPress={() => {
                 setMode("catalogue");
-                void loadCatalogue(query.trim(), selectedCategories);
+                void loadCatalogue(query.trim(), selectedCategory);
               }}>
                 <Text style={styles.browseButtonText}>Browse the full product catalogue</Text>
               </TouchableOpacity>

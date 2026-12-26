@@ -5,12 +5,12 @@ const { searchBeautyProducts, CATEGORY_TAGS } = require("./openBeautyFactsServic
 test("search excludes invalid records and ranks complete products with images and sizes first", async t => {
   const originalFetch = global.fetch;
   global.fetch = async () => new Response(JSON.stringify({ products: [
-    { code: "1234567890123", product_name: "Hydrating Face Cream", brands: "Brand A" },
-    { code: "1234567890124", product_name: "Hydrating Face Cream", brands: "Brand A", image_front_url: "https://img.test/cream.jpg", quantity: "50 ml" },
+    { code: "1234567890123", product_name: "Hydrating Face Cream", brands: "Brand A", categories_tags: ["en:skincare"] },
+    { code: "1234567890124", product_name: "Hydrating Face Cream", brands: "Brand A", categories_tags: ["fr:soins-du-visage"], image_front_url: "https://img.test/cream.jpg", quantity: "50 ml" },
     { code: "1234567890125", product_name: "Unknown", brands: "Brand A", image_url: "https://img.test/unknown.jpg" },
     { code: "bad-barcode", product_name: "Face Cream", brands: "Brand A", image_url: "https://img.test/invalid.jpg" },
-    { code: "1234567890126", product_name: "Face Cream", brands: "Unknown", image_url: "https://img.test/unknown-brand.jpg" },
-    { code: "1234567890127", product_name: "Hydrating Face Lotion", categories: "nl:Huidverzorging" },
+    { code: "1234567890126", product_name: "Face Cream", brands: "Unknown", categories_tags: ["en:skin-care-products"], image_url: "https://img.test/unknown-brand.jpg" },
+    { code: "1234567890127", product_name: "Hydrating Face Lotion", categories: "nl:Huidverzorging", categories_tags: ["nl:huidverzorging"] },
   ] }), { status: 200 });
   t.after(() => { global.fetch = originalFetch; });
 
@@ -28,12 +28,22 @@ test("category filters exclude records that do not match the requested product t
   const originalFetch = global.fetch;
   global.fetch = async () => new Response(JSON.stringify({ products: [
     { code: "1234567890123", product_name: "Floral Eau de Parfum", brands: "Brand A", categories: "Perfumes", image_url: "https://img.test/perfume.jpg" },
-    { code: "1234567890124", product_name: "Hydrating Face Cream", brands: "Brand B", categories: "Face creams", image_url: "https://img.test/cream.jpg" },
+    { code: "1234567890124", product_name: "Hydrating Face Cream", brands: "Brand B", categories: "Face creams", categories_tags: ["en:skin-care-products"], image_url: "https://img.test/cream.jpg" },
   ] }), { status: 200 });
   t.after(() => { global.fetch = originalFetch; });
 
   const products = await searchBeautyProducts("beauty", "skincare");
   assert.deepEqual(products.map(product => product.name), ["Hydrating Face Cream"]);
+});
+
+test("category validation uses normalized multilingual taxonomy tags, never product names", () => {
+  const { isRelevantCategory } = require("./openBeautyFactsService");
+  assert.equal(isRelevantCategory({ product_name: "Makeup kit", categories_tags: ["fr:maquillage"] }, "makeup"), true);
+  assert.equal(isRelevantCategory({ product_name: "Lip gloss", categories_tags: ["en:lip-makeup"] }, "makeup"), true);
+  assert.equal(isRelevantCategory({ product_name: "Body wash", categories_tags: ["en:cosmetics"] }, "makeup"), false);
+  assert.equal(isRelevantCategory({ product_name: "Makeup hair gel", categories_tags: ["en:hair-care"] }, "makeup"), false);
+  assert.equal(isRelevantCategory({ product_name: "Hair spray makeup", categories_tags: ["en:makeup", "en:hair-styling-products"] }, "makeup"), false);
+  assert.equal(isRelevantCategory({ product_name: "Perfume", categories_tags: [] }, "perfume"), false);
 });
 
 test("empty search retrieves each category through structured multilingual category tags", async t => {

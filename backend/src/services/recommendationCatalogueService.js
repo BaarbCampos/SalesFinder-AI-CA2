@@ -1,4 +1,3 @@
-const pool = require("./db");
 const { searchBeautyProducts, isRelevantCategory } = require("./openBeautyFactsService");
 
 const categoryPatterns = {
@@ -30,7 +29,7 @@ const genericCategoryWords = {
 };
 
 const stopWords = new Set([
-  "a", "an", "and", "are", "based", "can", "do", "find", "for", "from", "get", "help", "i", "in", "looking", "me", "my", "of", "on", "please", "previous", "recommend", "recommendation", "recommendations", "search", "searches", "show", "some", "suggest", "the", "to", "want", "with", "you", "your", "history", "product", "products", "beauty", "haircare", "hair", "skincare", "skin", "makeup", "perfume",
+  "a", "an", "and", "are", "based", "best", "can", "do", "find", "for", "from", "get", "great", "help", "i", "ideal", "in", "looking", "me", "my", "of", "on", "one", "please", "previous", "recommend", "recommendation", "recommendations", "search", "searches", "show", "some", "suggest", "suitable", "the", "to", "want", "what", "which", "with", "you", "your", "history", "product", "products", "beauty", "haircare", "hair", "skincare", "skin", "makeup", "perfume",
 ]);
 
 function detectRequestedCategory(query) {
@@ -102,29 +101,11 @@ async function findRelevantCatalogue(query) {
     console.warn("Open Beauty Facts recommendation search failed:", error.message);
   }
 
-  let localProducts = [];
-try {
-  const [rows] = await pool.execute(
-    "SELECT id, brand, product_name, variant_description, size_label FROM beauty_products"
-  );
-  localProducts = rows.map(product => ({
-    id: String(product.id),
-    name: [product.product_name, product.variant_description].filter(Boolean).join(" "),
-    brand: product.brand,
-    categories: "",
-    category: "",
-    description: product.size_label || "",
-    tags: [],
-  }));
-} catch (err) {
-  console.warn("Could not load products from DB:", err.message);
-}
-
 return {
   category,
   categoryLabel: categoryLabels[category],
   catalogueSearchFailed,
-  products: buildRelevantCandidates(category, query, localProducts, externalProducts),
+  products: buildRelevantCandidates(category, query, [], externalProducts),
 };
 }
 

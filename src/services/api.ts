@@ -30,6 +30,30 @@ const API_URL = resolveApiUrl();
 
 const INSTALLATION_ID_KEY = "salesfinder.installationId";
 const beautySearchCache = createCatalogueSearchCache<BeautyProduct[]>(3 * 60 * 1000, 80);
+const priceDiscoveryCache = createCatalogueSearchCache<PriceDiscoveryItem[]>(90 * 1000, 1);
+let cachedInstallationId: string | null = null;
+let installationIdRequest: Promise<string> | null = null;
+
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch {
+    if (controller.signal.aborted) throw new Error(`The request timed out after ${Math.round(timeoutMs / 1000)} seconds. Please try again.`);
+    throw new Error("Could not reach the SalesFinder AI backend. Check that the backend is running and accessible from this device.");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function readJson(response: Response): Promise<any> {
+  try {
+    return await response.json();
+  } catch {
+    throw new Error("The backend returned an unreadable response. Please try again.");
+  }
+}
 
 export interface HistoryEntry {
   id: string;
@@ -40,11 +64,22 @@ export interface HistoryEntry {
 }
 
 export async function getInstallationId(): Promise<string> {
-  const saved = await AsyncStorage.getItem(INSTALLATION_ID_KEY);
-  if (saved) return saved;
-  const id = `sf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-  await AsyncStorage.setItem(INSTALLATION_ID_KEY, id);
-  return id;
+  if (cachedInstallationId) return cachedInstallationId;
+  if (!installationIdRequest) {
+    installationIdRequest = (async () => {
+      const saved = await AsyncStorage.getItem(INSTALLATION_ID_KEY);
+      if (saved) return saved;
+      const id = `sf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+      await AsyncStorage.setItem(INSTALLATION_ID_KEY, id);
+      return id;
+    })();
+  }
+  try {
+    cachedInstallationId = await installationIdRequest;
+    return cachedInstallationId;
+  } finally {
+    installationIdRequest = null;
+  }
 }
 
 async function userHeaders(): Promise<Record<string, string>> {
@@ -52,31 +87,31 @@ async function userHeaders(): Promise<Record<string, string>> {
 }
 
 export async function getHistory(): Promise<HistoryEntry[]> {
-  const response = await fetch(`${API_URL}/api/history`, { headers: await userHeaders() });
-  const data = await response.json();
+  const response = await fetchWithTimeout(`${API_URL}/api/history`, { headers: await userHeaders() });
+  const data = await readJson(response);
   if (!response.ok) throw new Error(data.error || "Unable to load history.");
   return data.history ?? [];
 }
 
 export async function clearHistory(): Promise<void> {
-  const response = await fetch(`${API_URL}/api/history`, { method: "DELETE", headers: await userHeaders() });
-  const data = await response.json();
+  const response = await fetchWithTimeout(`${API_URL}/api/history`, { method: "DELETE", headers: await userHeaders() });
+  const data = await readJson(response);
   if (!response.ok) throw new Error(data.error || "Unable to clear history.");
 }
 
 export async function recordSearch(query: string, resultCount: number): Promise<void> {
-  const response = await fetch(`${API_URL}/api/history/search`, {
+  const response = await fetchWithTimeout(`${API_URL}/api/history/search`, {
     method: "POST", headers: await userHeaders(), body: JSON.stringify({ query, resultCount })
   });
-  const data = await response.json();
+  const data = await readJson(response);
   if (!response.ok) throw new Error(data.error || "Unable to save search history.");
 }
 
 export async function recordProductView(product: BeautyProduct): Promise<void> {
-  const response = await fetch(`${API_URL}/api/history/view`, {
+  const response = await fetchWithTimeout(`${API_URL}/api/history/view`, {
     method: "POST", headers: await userHeaders(), body: JSON.stringify({ product })
   });
-  const data = await response.json();
+  const data = await readJson(response);
   if (!response.ok) throw new Error(data.error || "Unable to save product history.");
 }
 
@@ -136,8 +171,8 @@ const beautyProductCache = new Map<string, BeautyProduct | null>();
 
 export async function getBeautyProductByBarcode(barcode: string): Promise<BeautyProduct | null> {
   if (beautyProductCache.has(barcode)) return beautyProductCache.get(barcode) ?? null;
-  const response = await fetch(`${API_URL}/api/beauty-products/${encodeURIComponent(barcode)}`);
-  const data = await response.json();
+  const response = await fetchWithTimeout(`${API_URL}/api/beauty-products/${encodeURIComponent(barcode)}`);
+  const data = await readJson(response);
   if (response.status === 404) {
     beautyProductCache.set(barcode, null);
     return null;
@@ -153,13 +188,13 @@ export async function sendMessageToAI(
   history: { role: "user" | "ai"; text: string }[] = [],
   userId?: string
 ): Promise<string> {
-  const response = await fetch(`${API_URL}/api/chat`, {
+  const response = await fetchWithTimeout(`${API_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(userId ? { "X-User-Id": userId } : {}) },
     body: JSON.stringify({ message, history }),
-  });
+  }, 60000);
 
-  const data = await response.json();
+  const data = await readJson(response);
 
   if (!response.ok) {
     throw new Error(data.error || "Unable to contact SalesFinder AI.");
@@ -173,18 +208,18 @@ export async function searchBeautyProducts(query: string, category?: string): Pr
   const normalisedCategory = category?.trim().toLowerCase() || "";
   const key = `${normalisedQuery}|${normalisedCategory}`;
   return beautySearchCache.get(key, async () => {
-    const params = new URLSearchParams({ q: query.trim() });
+    const params = new URLSearchParams({ query: query.trim() });
     if (normalisedCategory) params.set("category", normalisedCategory);
-    const response = await fetch(`${API_URL}/api/beauty-products/search?${params.toString()}`);
-    const data = await response.json();
+    const response = await fetchWithTimeout(`${API_URL}/api/beauty-products/search?${params.toString()}`);
+    const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || "Search failed.");
     return (data.products ?? []) as BeautyProduct[];
   });
 }
 
 export async function getProductComparison(barcode: string): Promise<ProductComparison> {
-  const response = await fetch(`${API_URL}/api/comparisons/${encodeURIComponent(barcode)}`);
-  const data = await response.json();
+  const response = await fetchWithTimeout(`${API_URL}/api/comparisons/${encodeURIComponent(barcode)}`);
+  const data = await readJson(response);
   if (!response.ok) throw new Error(data.error || "Unable to load retailer prices.");
   return { product: data.product ?? null, offers: data.offers ?? [] };
 }
@@ -192,15 +227,17 @@ export async function getProductComparison(barcode: string): Promise<ProductComp
 export async function getCommunityPriceObservations(barcode: string, size: string): Promise<CommunityPriceObservation[]> {
   if (!size.trim()) return [];
   const params = new URLSearchParams({ size });
-  const response = await fetch(`${API_URL}/api/community-prices/${encodeURIComponent(barcode)}?${params}`);
-  const data = await response.json();
+  const response = await fetchWithTimeout(`${API_URL}/api/community-prices/${encodeURIComponent(barcode)}?${params}`, {}, 30000);
+  const data = await readJson(response);
   if (!response.ok) throw new Error(data.error || "Unable to load community price observations.");
   return data.observations ?? [];
 }
 
 export async function getPriceDiscoveryItems(): Promise<PriceDiscoveryItem[]> {
-  const response = await fetch(`${API_URL}/api/community-prices/discover`);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Unable to load Irish price observations.");
-  return data.items ?? [];
+  return priceDiscoveryCache.get("irish", async () => {
+    const response = await fetchWithTimeout(`${API_URL}/api/community-prices/discover`, {}, 60000);
+    const data = await readJson(response);
+    if (!response.ok) throw new Error(data.error || "Unable to load Irish price observations.");
+    return data.items ?? [];
+  });
 }
