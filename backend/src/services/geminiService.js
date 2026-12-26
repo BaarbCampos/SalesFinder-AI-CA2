@@ -1,21 +1,9 @@
-
 const { GoogleGenAI } = require("@google/genai");
-const products = require("../data/products");
+const { getComparisonByBarcode } = require("./comparisonService");
+const { getCommunityPriceObservations } = require("./openPricesService");
 
 const apiKey = process.env.GEMINI_API_KEY;
-
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
-
-const productCatalogue = products.map(p => ({
-  name: p.name,
-  brand: p.brand,
-  category: p.category,
-  price: `€${p.price.toFixed(2)}`,
-  description: p.description,
-  rating: p.rating,
-  tags: p.tags  // ← add this
-}));
-
 
 function parseSelectedIds(responseText, allowedIds) {
   try {
@@ -29,6 +17,46 @@ function parseSelectedIds(responseText, allowedIds) {
   }
 }
 
+function formatObservedAt(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value || "date not supplied") : date.toISOString();
+}
+
+async function getPriceContext(product) {
+  const tasks = [getComparisonByBarcode(product.id)];
+  if (product.quantity) tasks.push(getCommunityPriceObservations(product.id, product.quantity));
+  else tasks.push(Promise.resolve([]));
+  const [comparisonResult, communityResult] = await Promise.allSettled(tasks);
+  const manualOffers = comparisonResult.status === "fulfilled"
+    ? comparisonResult.value.offers.filter(offer => offer.sourceType === "manual")
+    : null;
+  const community = communityResult.status === "fulfilled" ? communityResult.value : null;
+
+  const manualText = manualOffers === null
+    ? "Manual retailer observations are unavailable right now."
+    : manualOffers.length
+      ? `MANUALLY CHECKED historical observations: ${manualOffers.slice(0, 10).map(offer => {
+        const location = offer.storeLocation ? ` at ${offer.storeLocation}` : "";
+        const url = offer.productUrl ? `; official product page ${offer.productUrl}` : "";
+        return `${offer.retailerName}: ${offer.currency} ${offer.price.toFixed(2)}, size ${offer.sizeLabel}, checked ${formatObservedAt(offer.observedAt)}${location}${url}`;
+      }).join("; ")}. These records are historical, not live offers.`
+      : "No manually checked retailer observations are recorded.";
+
+  const communityText = community === null
+    ? "Open Prices community observations are unavailable right now."
+    : community.length
+      ? `Historical community-reported Open Prices observations: ${community.slice(0, 10).map(offer => {
+        const location = offer.location.name || offer.location.city || "location not supplied";
+        const discount = offer.priceIsDiscounted && offer.priceWithoutDiscount !== null
+          ? `; source-reported previous price ${offer.currency} ${offer.priceWithoutDiscount.toFixed(2)}`
+          : "";
+        return `${offer.currency} ${offer.price.toFixed(2)} on ${offer.date} at ${location}${discount}`;
+      }).join("; ")}. These are not retailer offers.`
+      : "No matching Open Prices community observations are available.";
+
+  return { manualText, communityText };
+}
+
 async function generateBeautyResponse(message, history = [], userHistory = [], recommendationCatalogue = null) {
   if (recommendationCatalogue && recommendationCatalogue.products.length === 0) {
     if (recommendationCatalogue.catalogueSearchFailed) {
@@ -37,118 +65,68 @@ async function generateBeautyResponse(message, history = [], userHistory = [], r
     return `I checked the current catalogue and didn't find a suitable ${recommendationCatalogue.categoryLabel} product for that request. You can try another search or explore skincare, makeup, perfume, or haircare.`;
   }
   if (!ai) throw new Error("GEMINI_API_KEY is missing from .env");
-  const historyText = history
-    .map(m => `${m.role === "user" ? "User" : "Assistant"}: ${m.text}`)
-    .join("\n");
 
+  const historyText = history.map(item => `${item.role === "user" ? "User" : "Assistant"}: ${item.text}`).join("\n");
   const relevantHistory = [...userHistory]
     .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
     .slice(0, 30);
-  const preferenceContext = relevantHistory
-    .map(entry => {
-      if (entry.type === "search") return { type: "search", query: entry.query, timestamp: entry.timestamp };
-      if (entry.type === "view" && entry.product) {
-        return {
-          type: "product_view",
-          productName: entry.product.name,
-          brand: entry.product.brand || "",
-          categories: entry.product.categories || "",
-          timestamp: entry.timestamp,
-        };
-      }
-      return null;
-    })
-    .filter(entry => entry !== null)
-    .slice(0, 20)
+  const preferenceContext = relevantHistory.map(entry => {
+    if (entry.type === "search") return { type: "search", query: entry.query, timestamp: entry.timestamp };
+    if (entry.type === "view" && entry.product) {
+      return {
+        type: "product_view",
+        productName: entry.product.name,
+        brand: entry.product.brand || "",
+        categories: entry.product.categories || "",
+        timestamp: entry.timestamp,
+      };
+    }
+    return null;
+  }).filter(Boolean).slice(0, 20);
 
   if (recommendationCatalogue) {
     const allowedProducts = recommendationCatalogue.products.map(product => ({
-      id: `${product.source === "demo" ? "demo" : "off"}-${product.id}`,
+      id: `off-${product.id}`,
+      barcode: product.id,
       name: product.name,
       brand: product.brand,
-      catalogueCategory: product.category || product.categories || recommendationCatalogue.categoryLabel,
-      description: product.description || "",
+      category: product.category || product.categories || recommendationCatalogue.categoryLabel,
       ingredients: product.ingredients || "",
-      price: product.source === "demo" && Number.isFinite(product.price) ? product.price : null,
-      rating: product.source === "demo" && Number.isFinite(product.rating) ? product.rating : null,
-      catalogueSource: product.source,
-      tags: product.tags || [],
+      size: product.quantity || "",
+      source: "Open Beauty Facts",
     }));
     const allowedIds = new Set(allowedProducts.map(product => product.id));
-    const selectionPrompt = `You are selecting product recommendations for SalesFinder AI.
-The requested category is ${recommendationCatalogue.categoryLabel}. Consider the current request first and previous searches/views only as weak preference signals.
-The current request is authoritative: previous history must never change its category, requested product type, or attributes.
-Choose up to 3 products that match the user's specific product type and attributes. You must select only IDs from the candidate catalogue below. If none fit, return an empty productIds array.
-Return only valid JSON in this format: {"productIds":["id"]}. Do not write product names or any other text.
-
-${historyText ? `Earlier messages in this conversation (use to resolve follow-up references, while the current request remains authoritative):\n${historyText}\n` : ""}
+    const selectionPrompt = `Select up to three real products from the supplied Open Beauty Facts catalogue for SalesFinder AI. Never invent product IDs, products, prices, retailer links or availability. The current request is authoritative; conversation and recent history are secondary preferences only. Return only JSON: {"productIds":["id"]}. If none fit, return {"productIds":[]}.
+${historyText ? `Conversation history:\n${historyText}\n` : ""}
 Current request: ${message}
-${preferenceContext.length > 0 ? `Recent preference signals (secondary only):\n${JSON.stringify(preferenceContext, null, 2)}\n` : ""}Candidate catalogue:
-${JSON.stringify(allowedProducts, null, 2)}`;
+${preferenceContext.length ? `Recent activity (weak preference signals only):\n${JSON.stringify(preferenceContext)}\n` : ""}
+Catalogue candidates:\n${JSON.stringify(allowedProducts)}`;
 
-    const selection = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
-      contents: selectionPrompt,
-    });
+    const selection = await ai.models.generateContent({ model: "gemini-3.5-flash-lite", contents: selectionPrompt });
     const selectedIds = parseSelectedIds(selection.text || "", allowedIds);
-    if (selectedIds === null) {
-      return "I couldn't safely match products to that request just now. Please try rephrasing it or ask about another product type.";
-    }
+    if (selectedIds === null) return "I couldn't safely match products to that request just now. Please try rephrasing it.";
     const productsById = new Map(allowedProducts.map(product => [product.id, product]));
-    const idsToRender = selectedIds;
-    const selected = idsToRender
-      .map(id => productsById.get(id))
-      .filter(Boolean);
+    const selected = selectedIds.map(id => productsById.get(id)).filter(Boolean);
+    if (!selected.length) return `Our current catalogue doesn't contain a suitable ${recommendationCatalogue.categoryLabel} product for that request yet. Would you like to explore another category?`;
 
-    if (selected.length === 0) {
-      return `Our current catalogue doesn't contain a suitable ${recommendationCatalogue.categoryLabel} product for that request yet. Would you like to explore another category?`;
-    }
-
-    const productLines = selected.map(product => {
-      const brand = product.brand && product.brand !== "Unknown brand" ? ` — ${product.brand}` : "";
-      const description = product.description || "Product description not listed.";
-      const category = product.catalogueCategory ? `Category: ${product.catalogueCategory}.` : "Category not listed by the catalogue.";
+    const priceContexts = await Promise.all(selected.map(getPriceContext));
+    const productLines = selected.map((product, index) => {
+      const brand = product.brand ? ` — ${product.brand}` : "";
       const ingredients = product.ingredients
         ? `Ingredients listed by the catalogue: ${product.ingredients.slice(0, 240)}${product.ingredients.length > 240 ? "…" : ""}`
         : "Ingredients not listed by the catalogue.";
-      const price = product.price === null
-        ? "Price not listed by the catalogue."
-        : `Sample catalogue price: €${product.price.toFixed(2)}.`;
-      const rating = product.rating === null
-        ? "Rating not listed by the catalogue."
-        : `Sample catalogue rating: ${product.rating}.`;
-      return `• ${product.name}${brand}\n  ${description}\n  ${category}\n  ${price} ${rating}\n  ${ingredients}`;
+      return `• ${product.name}${brand}\n  Size: ${product.size || "Not listed by Open Beauty Facts."}\n  Category: ${product.category || "not listed"}\n  ${ingredients}\n  ${priceContexts[index].manualText}\n  ${priceContexts[index].communityText}`;
     }).join("\n\n");
-    return `Here are ${recommendationCatalogue.categoryLabel} products from the available catalogues that match your request:\n\n${productLines}\n\nStock status isn't provided by these catalogues, so availability isn't confirmed.`;
+    return `Here are ${recommendationCatalogue.categoryLabel} products from Open Beauty Facts that match your request:\n\n${productLines}\n\nOpen Beauty Facts does not confirm retailer stock or availability.`;
   }
 
-  const prompt = `You are SalesFinder AI, a friendly beauty shopping assistant.
+  const prompt = `You are SalesFinder AI, a friendly beauty assistant.
+Help with skincare, makeup, perfume, haircare and general beauty questions. Never invent products, prices, retailer links, availability, ingredients or claims. Do not provide prices unless exact observations were supplied in the conversation. Do not claim retailer stock or live offers. Use recent searches and product views only as weak preference signals. Keep answers concise.
 
-Available product catalogue:
-${JSON.stringify(productCatalogue, null, 2)}
-
-Rules:
-- Help users discover skincare, makeup, perfume, and haircare.
-- Recommend only products from the catalogue above.
-- Never invent products, prices or availability.
-- All prices are in euros.
-- Explain why a product matches the user's preferences.
-- Ask follow-up questions when more information is needed.
-- Use the user's history as preference signals, but prioritise the current request. A previous search or product view does not prove a preference.
-- The current message has highest priority. History is secondary, and must never change a requested category or product type.
-- Products from Open Beauty Facts history are products the user viewed, not proof they are available for purchase. Do not invent prices, ingredients, claims or availability.
-- Never claim stock availability unless a catalogue explicitly provides it.
-- Keep responses concise and friendly.
-
-${historyText ? `Conversation history:\n${historyText}\n` : ""}${preferenceContext.length > 0 ? `Recent searches and viewed products (secondary personalization context):\n${JSON.stringify(preferenceContext, null, 2)}\n` : ""}User: ${message}
+${historyText ? `Conversation history:\n${historyText}\n` : ""}${preferenceContext.length ? `Recent activity (weak preference signals only):\n${JSON.stringify(preferenceContext)}\n` : ""}User: ${message}
 Assistant:`;
-
-  const response = await ai.models.generateContent({
-    model: "gemini-3.5-flash-lite",
-    contents: prompt
-  });
-
-  return response.text;
+  const response = await ai.models.generateContent({ model: "gemini-3.5-flash-lite", contents: prompt });
+  return response.text || "I couldn't prepare a response just now. Please try again.";
 }
 
-module.exports = { generateBeautyResponse, parseSelectedIds };
+module.exports = { generateBeautyResponse, getPriceContext, parseSelectedIds };

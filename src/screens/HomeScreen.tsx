@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   ActivityIndicator,
+  FlatList,
   Image,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -11,36 +11,15 @@ import {
   View,
 } from "react-native";
 import { BeautyProduct, FavouriteProduct } from "../types/Product";
-import {
-  getPriceDiscoveryItems,
-  PriceDiscoveryItem,
-  recordProductView,
-  recordSearch,
-  searchBeautyProducts,
-} from "../services/api";
+import { recordSearch, searchBeautyProductPage } from "../services/api";
 import { createLatestRequestGuard } from "../services/catalogueSearchCoordinator";
 
 type Category = "All" | "Skincare" | "Makeup" | "Perfume" | "Haircare";
 const CATEGORIES: Category[] = ["All", "Skincare", "Makeup", "Perfume", "Haircare"];
 
-function displayPrice(amount: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat("en-IE", { style: "currency", currency }).format(amount);
-  } catch {
-    return `${currency} ${amount.toFixed(2)}`;
-  }
-}
-
-function displayDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IE");
-}
-
 function ProductPhoto({ uri }: { uri: string }) {
   const [failed, setFailed] = useState(false);
-  if (!uri || failed) {
-    return <View style={styles.imagePlaceholder}><Text style={styles.muted}>No image</Text></View>;
-  }
+  if (!uri || failed) return <View style={styles.imagePlaceholder}><Text style={styles.muted}>No image</Text></View>;
   return <Image source={{ uri }} style={styles.productImage} resizeMode="contain" onError={() => setFailed(true)} />;
 }
 
@@ -54,252 +33,249 @@ export default function HomeScreen({
   onToggleFavourite: (product: FavouriteProduct) => void;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"prices" | "catalogue">("prices");
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<Category>("All");
-  const [priceItems, setPriceItems] = useState<PriceDiscoveryItem[]>([]);
-  const [catalogueProducts, setCatalogueProducts] = useState<BeautyProduct[]>([]);
-  const [priceLoading, setPriceLoading] = useState(true);
-  const [catalogueLoading, setCatalogueLoading] = useState(false);
-  const [priceError, setPriceError] = useState("");
-  const [catalogueError, setCatalogueError] = useState("");
-  const catalogueRequestGuard = useMemo(() => createLatestRequestGuard(), []);
+  const [activeSearch, setActiveSearch] = useState({ query: "", category: "All" as Category });
+  const [products, setProducts] = useState<BeautyProduct[]>([]);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const requestGuard = useMemo(() => createLatestRequestGuard(), []);
+  const activeRequestId = useRef(0);
+  const loadingMoreRef = useRef(false);
 
-  const loadPriceDiscovery = useCallback(async () => {
-    setPriceLoading(true);
-    setPriceError("");
+  const loadFirstPage = useCallback(async (searchTerm: string, category: Category) => {
+    const requestId = requestGuard.next();
+    activeRequestId.current = requestId;
+    setActiveSearch({ query: searchTerm, category });
+    setProducts([]);
+    setPage(0);
+    setHasMore(false);
+    setError("");
+    setLoading(true);
+    setLoadingMore(false);
+    loadingMoreRef.current = false;
     try {
-      const items = await getPriceDiscoveryItems();
-      const latestByBarcode = new Map<string, PriceDiscoveryItem>();
-      for (const item of items) {
-        if (item.product.id && !latestByBarcode.has(item.product.id)) latestByBarcode.set(item.product.id, item);
-      }
-      setPriceItems([...latestByBarcode.values()]);
-    } catch (error) {
-      setPriceError(error instanceof Error ? error.message : "Irish price observations are unavailable right now. Please try again.");
-      setPriceItems([]);
+      const result = await searchBeautyProductPage(searchTerm, category === "All" ? undefined : category.toLowerCase(), 1);
+      if (!requestGuard.isCurrent(requestId)) return;
+      const unique = [...new Map(result.products.filter(product => product.id && product.name.trim()).map(product => [product.id, product])).values()];
+      setProducts(unique);
+      setPage(result.page);
+      setHasMore(result.hasMore);
+      if (searchTerm) void recordSearch(searchTerm, unique.length).catch(() => undefined);
+    } catch (loadError) {
+      if (!requestGuard.isCurrent(requestId)) return;
+      setError(loadError instanceof Error ? loadError.message : "Open Beauty Facts search is unavailable right now.");
     } finally {
-      setPriceLoading(false);
+      if (requestGuard.isCurrent(requestId)) setLoading(false);
     }
-  }, []);
+  }, [requestGuard]);
 
   useEffect(() => {
-    const task = setTimeout(() => { void loadPriceDiscovery(); }, 0);
-    return () => clearTimeout(task);
-  }, [loadPriceDiscovery]);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) return loadFirstPage("", "All");
+      return undefined;
+    });
+    return () => { active = false; };
+  }, [loadFirstPage]);
 
-  async function loadCatalogue(searchTerm: string, category: Category) {
-    const requestId = catalogueRequestGuard.next();
-    setCatalogueLoading(true);
-    setCatalogueError("");
+  async function loadMore() {
+    if (loading || loadingMoreRef.current || !hasMore || !page) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const requestId = activeRequestId.current;
+    const nextPage = page + 1;
     try {
-      const groups = [await searchBeautyProducts(searchTerm, category === "All" ? undefined : category.toLowerCase())];
-      if (!catalogueRequestGuard.isCurrent(requestId)) return;
-      const unique = new Map<string, BeautyProduct>();
-      groups.flat().forEach(product => {
-        if (product.id && product.name.trim()) unique.set(product.id, product);
-      });
-      setCatalogueProducts([...unique.values()]);
-      if (searchTerm) void recordSearch(searchTerm, unique.size).catch(() => {});
-    } catch (error) {
-      if (!catalogueRequestGuard.isCurrent(requestId)) return;
-      setCatalogueProducts([]);
-      setCatalogueError(error instanceof Error ? error.message : "Open Beauty Facts search is unavailable right now.");
+      const result = await searchBeautyProductPage(
+        activeSearch.query,
+        activeSearch.category === "All" ? undefined : activeSearch.category.toLowerCase(),
+        nextPage
+      );
+      if (!requestGuard.isCurrent(requestId)) return;
+      setProducts(previous => [...new Map([...previous, ...result.products].filter(product => product.id && product.name.trim()).map(product => [product.id, product])).values()]);
+      setPage(result.page);
+      setHasMore(result.hasMore);
+    } catch (loadError) {
+      if (requestGuard.isCurrent(requestId)) setError(loadError instanceof Error ? loadError.message : "Could not load more products.");
     } finally {
-      if (catalogueRequestGuard.isCurrent(requestId)) setCatalogueLoading(false);
+      loadingMoreRef.current = false;
+      if (requestGuard.isCurrent(requestId)) setLoadingMore(false);
     }
   }
 
-  function runCatalogueSearch() {
-    setMode("catalogue");
-    void loadCatalogue(query.trim(), selectedCategory);
+  function runSearch() {
+    void loadFirstPage(query.trim(), selectedCategory);
   }
 
-  const visiblePriceItems = priceItems;
+  function chooseCategory(category: Category) {
+    setSelectedCategory(category);
+    void loadFirstPage(query.trim(), category);
+  }
 
   function openProduct(product: BeautyProduct) {
-    void recordProductView(product).catch(() => {});
     router.push({ pathname: "/product/[barcode]", params: { barcode: product.id } });
   }
 
-  function toggleCategory(value: Category) {
-    setSelectedCategory(value);
-    setMode("catalogue");
-    setQuery("");
-    void loadCatalogue("", value);
-  }
-
-  const discoveryMode = mode === "prices";
-  const visibleCatalogueProducts = catalogueProducts;
-
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+  const header = (
+    <View>
       <View style={styles.brandRow}>
-        <View style={styles.logoMark}><Text style={styles.logoSymbol}>✦</Text><Text style={styles.logoAi}>AI</Text></View>
-        <View><Text style={styles.logo}>SalesFinder AI</Text><Text style={styles.subtitle}>Real Irish beauty price discovery</Text></View>
-      </View>
-
-      <Text style={styles.heading}>Beauty prices in Ireland</Text>
-      <Text style={styles.intro}>Browse historical community-reported prices matched to real products by barcode and size.</Text>
-
-      <View style={styles.modeRow}>
-        <TouchableOpacity style={[styles.modeButton, discoveryMode && styles.modeButtonSelected]} onPress={() => { setSelectedCategory("All"); setMode("prices"); }}>
-          <Text style={[styles.modeText, discoveryMode && styles.modeTextSelected]}>Price observations</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.modeButton, !discoveryMode && styles.modeButtonSelected]} onPress={() => {
-          setMode("catalogue");
-          void loadCatalogue(query.trim(), selectedCategory);
-        }}>
-          <Text style={[styles.modeText, !discoveryMode && styles.modeTextSelected]}>Search products</Text>
+        <View style={styles.logoMark}><Text style={styles.logoMarkText}>SF</Text></View>
+        <View style={styles.brandText}><Text style={styles.logo}>SalesFinder AI</Text><Text style={styles.subtitle}>Beauty products and Irish retailer prices</Text></View>
+        <TouchableOpacity style={styles.favouritesButton} onPress={() => router.navigate("/favourites")} accessibilityRole="button" accessibilityLabel={`Open favourites, ${favourites.length} saved`}>
+          <Text style={styles.favouritesIcon}>♥</Text>
+          <Text style={styles.favouritesLabel}>Favourites{favourites.length ? ` (${favourites.length})` : ""}</Text>
         </TouchableOpacity>
       </View>
+
+      <Text style={styles.heading}>Find your beauty product</Text>
+      <Text style={styles.intro}>Search the Open Beauty Facts catalogue. Product details stay available even when no price observations exist.</Text>
 
       <View style={styles.searchRow}>
         <TextInput
           style={styles.search}
-          placeholder="Search Open Beauty Facts products..."
+          placeholder="Search products, brands or ingredients"
           value={query}
           onChangeText={setQuery}
-          onSubmitEditing={() => { void runCatalogueSearch(); }}
+          onSubmitEditing={runSearch}
           returnKeyType="search"
-          accessibilityLabel="Search Open Beauty Facts products"
+          accessibilityLabel="Search beauty products"
         />
-        <TouchableOpacity style={styles.searchButton} onPress={() => { void runCatalogueSearch(); }} disabled={catalogueLoading}>
+        <TouchableOpacity style={styles.searchButton} onPress={runSearch} disabled={loading} accessibilityRole="button">
           <Text style={styles.searchButtonText}>Search</Text>
         </TouchableOpacity>
       </View>
-      <Text style={styles.hint}>Search results may have no Irish price observation. No price is inferred from product data.</Text>
 
       <View style={styles.categoryRow}>
-        {CATEGORIES.map(value => (
-          <TouchableOpacity key={value} onPress={() => toggleCategory(value)} style={[styles.categoryChip, selectedCategory === value && styles.categoryChipSelected]}>
-            <Text style={[styles.categoryText, selectedCategory === value && styles.categoryTextSelected]}>{value}</Text>
+        {CATEGORIES.map(category => (
+          <TouchableOpacity key={category} onPress={() => chooseCategory(category)} style={[styles.categoryChip, selectedCategory === category && styles.categoryChipSelected]} accessibilityRole="button" accessibilityState={{ selected: selectedCategory === category }}>
+            <Text style={[styles.categoryText, selectedCategory === category && styles.categoryTextSelected]}>{category}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
-      <TouchableOpacity style={styles.assistantLink} onPress={onOpenAssistant}>
-        <Text style={styles.assistantLinkText}>Ask the AI Beauty Assistant ›</Text>
+      <TouchableOpacity style={styles.assistantCard} onPress={onOpenAssistant} accessibilityRole="button">
+        <View style={styles.assistantMark}><Text style={styles.assistantMarkText}>AI</Text></View>
+        <View style={styles.assistantCopy}>
+          <Text style={styles.assistantTitle}>Ask the AI Beauty Assistant</Text>
+          <Text style={styles.assistantHint}>Skincare, makeup, perfume and haircare</Text>
+        </View>
+        <Text style={styles.assistantArrow}>›</Text>
       </TouchableOpacity>
 
-      {discoveryMode ? (
-        <>
-          <Text style={styles.section}>Products with Irish price observations</Text>
-          <Text style={styles.historicalNotice}>Historical community-reported prices. Not live retailer offers or stock confirmation.</Text>
-          {priceLoading ? <ActivityIndicator size="large" color="#65483F" style={styles.loader} /> : null}
-          {!priceLoading && priceError ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.empty}>{priceError}</Text>
-              <TouchableOpacity style={styles.browseButton} onPress={() => { void loadPriceDiscovery(); }}>
-                <Text style={styles.browseButtonText}>Try again</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-          {!priceLoading && !priceError && visiblePriceItems.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.empty}>No products with Irish price observations were found. Choose a category to browse products.</Text>
-              <TouchableOpacity style={styles.browseButton} onPress={() => {
-                setMode("catalogue");
-                void loadCatalogue(query.trim(), selectedCategory);
-              }}>
-                <Text style={styles.browseButtonText}>Browse the full product catalogue</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-          {!priceLoading && !priceError && visiblePriceItems.map(({ product, observation }) => {
-            const isFavourite = favourites.some(item => !("price" in item) && item.id === product.id);
-            return (
-              <View key={observation.id} style={styles.card}>
-                <TouchableOpacity style={styles.cardMain} onPress={() => openProduct(product)} accessibilityRole="button" accessibilityLabel={`View ${product.name} price observations`}>
-                  <ProductPhoto uri={product.image} />
-                  <View style={styles.productInfo}>
-                    <Text style={styles.brand}>{product.brand}</Text>
-                    <Text style={styles.productName}>{product.name}</Text>
-                    <Text style={styles.meta}>Size: {product.quantity}</Text>
-                    <Text style={styles.price}>{displayPrice(observation.price, observation.currency)} ({observation.currency})</Text>
-                    <Text style={styles.meta}>{observation.location.name || observation.location.city || "Location not provided"}, Ireland</Text>
-                    <Text style={styles.meta}>Observed {displayDate(observation.date)}</Text>
-                  </View>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.favouriteButton} onPress={() => onToggleFavourite(product)} accessibilityRole="button" accessibilityLabel={isFavourite ? `Remove ${product.name} from favourites` : `Add ${product.name} to favourites`}>
-                  <Text style={styles.favouriteText}>{isFavourite ? "♥" : "♡"}</Text>
-                </TouchableOpacity>
-              </View>
-            );
-          })}
-          <Text style={styles.attribution}>Price observations from Open Prices; product information from Open Beauty Facts. Open Prices data is licensed under ODbL 1.0.</Text>
-        </>
-      ) : (
-        <>
-          <Text style={styles.section}>Open Beauty Facts results</Text>
-          <Text style={styles.historicalNotice}>Product information only. Prices appear only when matching Irish Open Prices observations exist.</Text>
-          {catalogueLoading ? <ActivityIndicator size="large" color="#65483F" style={styles.loader} /> : null}
-          {!catalogueLoading && catalogueError ? <Text style={styles.empty}>{catalogueError}</Text> : null}
-          {!catalogueLoading && !catalogueError && visibleCatalogueProducts.length === 0 ? <Text style={styles.empty}>No products found for this search or category.</Text> : null}
-          {!catalogueLoading && visibleCatalogueProducts.map(product => (
-            <TouchableOpacity key={product.id} style={styles.card} onPress={() => openProduct(product)} accessibilityRole="button">
+      <View style={styles.resultsHeading}>
+        <Text style={styles.section}>{activeSearch.query ? "Search results" : `${activeSearch.category} products`}</Text>
+        {!loading && !error ? <Text style={styles.resultCount}>{products.length} products</Text> : null}
+      </View>
+    </View>
+  );
+
+  return (
+    <FlatList
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      data={products}
+      keyExtractor={product => product.id}
+      ListHeaderComponent={header}
+      renderItem={({ item: product }) => {
+        const isFavourite = favourites.some(item => !("price" in item) && item.id === product.id);
+        return (
+          <View style={styles.card}>
+            <TouchableOpacity style={styles.cardMain} onPress={() => openProduct(product)} accessibilityRole="button" accessibilityLabel={`Open ${product.brand} ${product.name} details`}>
               <ProductPhoto uri={product.image} />
               <View style={styles.productInfo}>
-                <Text style={styles.brand}>{product.brand || "Brand not listed"}</Text>
-                <Text style={styles.productName}>{product.name}</Text>
-                {product.quantity ? <Text style={styles.meta}>Size: {product.quantity}</Text> : null}
-                <Text style={styles.detailsLink}>View product and price observations</Text>
+                <Text style={styles.brandName} numberOfLines={1}>{product.brand || "Brand not listed"}</Text>
+                <Text style={styles.productName} numberOfLines={3}>{product.name}</Text>
+                <Text style={styles.meta}>{product.quantity ? `Size: ${product.quantity}` : "Size not listed"}</Text>
+                <Text style={styles.detailsLink}>Compare retailer prices ›</Text>
               </View>
             </TouchableOpacity>
-          ))}
-        </>
+            <TouchableOpacity style={styles.favouriteToggle} onPress={() => onToggleFavourite(product)} accessibilityRole="button" accessibilityLabel={isFavourite ? `Remove ${product.name} from favourites` : `Add ${product.name} to favourites`}>
+              <Text style={styles.favouriteHeart}>{isFavourite ? "♥" : "♡"}</Text>
+            </TouchableOpacity>
+          </View>
+        );
+      }}
+      ListEmptyComponent={loading ? (
+        <View style={styles.emptyState}><ActivityIndicator size="large" color="#65483F" /><Text style={styles.emptyText}>Finding beauty products…</Text></View>
+      ) : error ? (
+        <View style={styles.emptyState}><Text style={styles.emptyText}>{error}</Text><TouchableOpacity onPress={runSearch} style={styles.retryButton}><Text style={styles.retryText}>Try again</Text></TouchableOpacity></View>
+      ) : (
+        <View style={styles.emptyState}><Text style={styles.emptyText}>No products found. Try another search or category.</Text></View>
       )}
-    </ScrollView>
+      ListFooterComponent={<View>
+        {error && products.length > 0 ? (
+          <><Text style={styles.loadMoreError}>{error}</Text><TouchableOpacity onPress={loadMore} style={styles.retryButton}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></>
+        ) : loadingMore ? (
+          <ActivityIndicator size="small" color="#65483F" style={styles.footerLoader} />
+        ) : hasMore ? (
+          <TouchableOpacity onPress={loadMore} style={styles.loadMoreButton}><Text style={styles.loadMoreText}>Load more products</Text></TouchableOpacity>
+        ) : products.length > 0 ? (
+          <Text style={styles.catalogueAttribution}>Product information from Open Beauty Facts.</Text>
+        ) : null}
+      </View>}
+      initialNumToRender={8}
+      maxToRenderPerBatch={8}
+      windowSize={7}
+      keyboardShouldPersistTaps="handled"
+    />
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#FAF8F5" },
-  content: { padding: 22, paddingBottom: 36 },
-  brandRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 16 },
-  logoMark: { width: 44, height: 44, borderRadius: 14, backgroundColor: "#E8D7D2", alignItems: "center", justifyContent: "center", position: "relative" },
-  logoSymbol: { color: "#65483F", fontSize: 27, lineHeight: 31 },
-  logoAi: { position: "absolute", right: 3, bottom: 3, color: "#8B5E83", fontSize: 9, fontWeight: "bold", backgroundColor: "#FFF9FC", borderRadius: 5, paddingHorizontal: 3 },
-  logo: { fontSize: 24, fontWeight: "bold", color: "#65483F" },
-  subtitle: { color: "#8D817A", marginTop: 2, fontSize: 12 },
-  heading: { fontSize: 27, fontWeight: "bold", color: "#493B36", marginTop: 26 },
-  intro: { color: "#837873", marginTop: 7, lineHeight: 21 },
-  modeRow: { flexDirection: "row", backgroundColor: "#F1E9E4", padding: 4, borderRadius: 14, marginTop: 18 },
-  modeButton: { flex: 1, alignItems: "center", paddingVertical: 11, borderRadius: 11 },
-  modeButtonSelected: { backgroundColor: "#65483F" },
-  modeText: { color: "#65483F", fontWeight: "600", fontSize: 13 },
-  modeTextSelected: { color: "white" },
-  searchRow: { flexDirection: "row", gap: 9, marginTop: 16 },
-  search: { flex: 1, minWidth: 0, backgroundColor: "white", borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13, borderWidth: 1, borderColor: "#E8DED7", fontSize: 14, color: "#493B36" },
-  searchButton: { backgroundColor: "#65483F", justifyContent: "center", paddingHorizontal: 15, borderRadius: 14 },
-  searchButtonText: { color: "white", fontWeight: "bold" },
-  hint: { color: "#837873", fontSize: 11, lineHeight: 16, marginTop: 6 },
-  categoryRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 14 },
+  content: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 34 },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  logoMark: { width: 43, height: 43, borderRadius: 14, backgroundColor: "#65483F", alignItems: "center", justifyContent: "center" },
+  logoMarkText: { color: "white", fontWeight: "800", fontSize: 13, letterSpacing: 0.4 },
+  brandText: { flex: 1, minWidth: 0 },
+  logo: { fontSize: 21, fontWeight: "800", color: "#65483F" },
+  subtitle: { color: "#8D817A", marginTop: 2, fontSize: 11 },
+  favouritesButton: { alignItems: "center", paddingHorizontal: 3, minWidth: 65 },
+  favouritesIcon: { color: "#8B5E83", fontSize: 19, lineHeight: 21 },
+  favouritesLabel: { color: "#65483F", fontSize: 10, fontWeight: "700", marginTop: 2 },
+  heading: { fontSize: 27, fontWeight: "800", color: "#493B36", marginTop: 24 },
+  intro: { color: "#837873", marginTop: 6, lineHeight: 19, fontSize: 13 },
+  searchRow: { flexDirection: "row", gap: 8, marginTop: 15 },
+  search: { flex: 1, minWidth: 0, backgroundColor: "white", borderRadius: 14, paddingHorizontal: 13, paddingVertical: 12, borderWidth: 1, borderColor: "#E8DED7", fontSize: 14, color: "#493B36" },
+  searchButton: { backgroundColor: "#65483F", justifyContent: "center", paddingHorizontal: 14, borderRadius: 14 },
+  searchButtonText: { color: "white", fontWeight: "bold", fontSize: 13 },
+  categoryRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 12 },
   categoryChip: { backgroundColor: "#F1E7E1", borderRadius: 18, paddingHorizontal: 11, paddingVertical: 8, borderWidth: 1, borderColor: "#E5D6CE" },
-  categoryChipSelected: { backgroundColor: "#E8D7D2", borderColor: "#65483F" },
+  categoryChipSelected: { backgroundColor: "#65483F", borderColor: "#65483F" },
   categoryText: { color: "#65483F", fontSize: 12, fontWeight: "600" },
-  categoryTextSelected: { fontWeight: "bold" },
-  assistantLink: { alignSelf: "flex-start", marginTop: 14, paddingVertical: 5 },
-  assistantLinkText: { color: "#65483F", fontWeight: "bold", fontSize: 13 },
-  section: { fontSize: 20, fontWeight: "bold", color: "#493B36", marginTop: 24 },
-  historicalNotice: { color: "#765D70", fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
-  loader: { marginTop: 22 },
-  empty: { color: "#837873", backgroundColor: "white", borderRadius: 12, padding: 15, marginTop: 10, lineHeight: 21 },
-  emptyCard: { backgroundColor: "white", borderRadius: 12, marginTop: 10, paddingBottom: 13 },
-  browseButton: { alignSelf: "flex-start", marginHorizontal: 15, marginTop: 4, paddingVertical: 8 },
-  browseButtonText: { color: "#65483F", fontWeight: "bold", fontSize: 13 },
-  card: { backgroundColor: "white", padding: 12, borderRadius: 15, marginTop: 11, borderWidth: 1, borderColor: "#EEE5DE", flexDirection: "row", alignItems: "flex-start", gap: 11 },
+  categoryTextSelected: { color: "white", fontWeight: "700" },
+  assistantCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 11, borderRadius: 14, backgroundColor: "#F5E8F0", marginTop: 13 },
+  assistantMark: { width: 32, height: 32, borderRadius: 10, backgroundColor: "#8B5E83", alignItems: "center", justifyContent: "center" },
+  assistantMarkText: { color: "white", fontSize: 11, fontWeight: "800" },
+  assistantCopy: { flex: 1 },
+  assistantTitle: { color: "#56384E", fontSize: 13, fontWeight: "700" },
+  assistantHint: { color: "#765D70", fontSize: 11, marginTop: 2 },
+  assistantArrow: { color: "#65483F", fontSize: 22, paddingHorizontal: 4 },
+  resultsHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 20 },
+  section: { fontSize: 19, fontWeight: "800", color: "#493B36" },
+  resultCount: { color: "#837873", fontSize: 11 },
+  card: { backgroundColor: "white", padding: 11, borderRadius: 15, marginTop: 10, borderWidth: 1, borderColor: "#EEE5DE", flexDirection: "row", alignItems: "flex-start", gap: 9 },
   cardMain: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 11 },
-  productImage: { width: 78, height: 92, borderRadius: 10, backgroundColor: "#F7F1ED" },
-  imagePlaceholder: { width: 78, height: 92, borderRadius: 10, backgroundColor: "#F1E9E4", justifyContent: "center", alignItems: "center" },
+  productImage: { width: 76, height: 88, borderRadius: 10, backgroundColor: "#F7F1ED" },
+  imagePlaceholder: { width: 76, height: 88, borderRadius: 10, backgroundColor: "#F1E9E4", justifyContent: "center", alignItems: "center" },
   productInfo: { flex: 1, minWidth: 0 },
-  brand: { color: "#A17C70", fontWeight: "bold", fontSize: 12 },
-  productName: { color: "#493B36", fontWeight: "bold", fontSize: 16, marginTop: 4 },
-  price: { color: "#65483F", fontWeight: "bold", fontSize: 18, marginTop: 7 },
-  meta: { color: "#837873", fontSize: 12, lineHeight: 17, marginTop: 4 },
-  muted: { color: "#837873", fontSize: 11 },
-  favouriteButton: { paddingHorizontal: 5, paddingVertical: 1 },
-  favouriteText: { color: "#8B5E83", fontSize: 23 },
-  detailsLink: { color: "#65483F", fontSize: 12, fontWeight: "bold", marginTop: 8 },
-  attribution: { color: "#837873", fontSize: 11, lineHeight: 17, textAlign: "center", marginTop: 20 },
+  brandName: { color: "#A17C70", fontWeight: "700", fontSize: 11 },
+  productName: { color: "#493B36", fontWeight: "700", fontSize: 15, marginTop: 3 },
+  meta: { color: "#837873", fontSize: 11, lineHeight: 16, marginTop: 5 },
+  muted: { color: "#837873", fontSize: 10, textAlign: "center" },
+  detailsLink: { color: "#65483F", fontSize: 11, fontWeight: "700", marginTop: 7 },
+  favouriteToggle: { paddingHorizontal: 4, paddingVertical: 0 },
+  favouriteHeart: { color: "#8B5E83", fontSize: 22, lineHeight: 25 },
+  emptyState: { alignItems: "center", gap: 9, paddingHorizontal: 16, paddingVertical: 26, backgroundColor: "white", borderRadius: 14, marginTop: 10 },
+  emptyText: { color: "#837873", textAlign: "center", lineHeight: 20 },
+  retryButton: { alignSelf: "center", paddingHorizontal: 12, paddingVertical: 8 },
+  retryText: { color: "#65483F", fontWeight: "700" },
+  loadMoreButton: { alignSelf: "center", marginTop: 15, borderColor: "#DCCBC2", borderWidth: 1, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10 },
+  loadMoreText: { color: "#65483F", fontWeight: "700", fontSize: 13 },
+  footerLoader: { marginVertical: 18 },
+  loadMoreError: { color: "#A03737", fontSize: 12, textAlign: "center", marginTop: 12 },
+  catalogueAttribution: { color: "#837873", fontSize: 10, textAlign: "center", marginTop: 18 },
 });

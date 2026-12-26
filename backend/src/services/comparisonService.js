@@ -31,6 +31,8 @@ const COMPARISON_QUERY = `
     observation.availability,
     observation.source_type,
     observation.verification_status,
+    observation.source_reference,
+    observation.store_location,
     observation.observed_at,
     observation.fetched_at,
     observation.valid_until
@@ -43,13 +45,15 @@ const COMPARISON_QUERY = `
     ON retailer.id = retailer_product.retailer_id
     AND retailer.is_active = TRUE
   LEFT JOIN price_observations AS observation
-    ON observation.id = (
+    ON observation.retailer_product_id = retailer_product.id
+    AND (observation.source_type = 'manual' OR observation.id = (
       SELECT latest.id
       FROM price_observations AS latest
       WHERE latest.retailer_product_id = retailer_product.id
+        AND latest.source_type <> 'manual'
       ORDER BY latest.fetched_at DESC, latest.id DESC
       LIMIT 1
-    )
+    ))
   WHERE product.barcode = ?
   ORDER BY retailer.name ASC
 `;
@@ -123,14 +127,17 @@ function mapComparisonRows(rows, now = Date.now()) {
 
   const offers = rows
     .filter(row => row.observation_id && row.retailer_product_id)
-    .filter(row => row.verification_status === "manual" || row.verification_status === "sample"
+    .filter(row => row.source_type === "manual" && row.verification_status === "manual"
       || (row.verification_status === "verified"
         && AUTHORIZED_SOURCES.has(row.source_type)
         && row.access_status === "approved"))
     .filter(hasExactProductSize)
-    .filter(row => isRetailerProductUrl(row.product_url, row.website_host))
+    .filter(row => row.source_type === "manual"
+      ? (!row.product_url || isRetailerProductUrl(row.product_url, row.website_host))
+      : isRetailerProductUrl(row.product_url, row.website_host))
     .map(row => {
-      const fresh = new Date(row.valid_until).getTime() > now;
+      const manual = row.source_type === "manual" && row.verification_status === "manual";
+      const fresh = !manual && new Date(row.valid_until).getTime() > now;
       const productMatchVerified = MATCHED_PRODUCT_STATUSES.has(row.match_status);
       const verified = row.verification_status === "verified"
         && AUTHORIZED_SOURCES.has(row.source_type)
@@ -148,25 +155,48 @@ function mapComparisonRows(rows, now = Date.now()) {
         priceType: row.price_type,
         availability: row.availability,
         productUrl: row.product_url,
+        storeLocation: row.store_location || null,
         sourceType: row.source_type,
         verificationStatus: row.verification_status,
+        sourceLabel: manual ? "Manually checked" : "Authorized retailer feed",
+        evidenceReference: row.source_reference || null,
+        observedAt: row.observed_at,
         verified,
         fresh,
         updatedAt: row.fetched_at,
       };
     });
 
-  const comparableVerifiedOffers = offers.filter(offer => offer.verified && offer.currency === "EUR");
-  const distinctRetailers = new Set(comparableVerifiedOffers.map(offer => offer.retailerId));
-  const lowestPrice = distinctRetailers.size < 2 || comparableVerifiedOffers.length < 2
-    ? null
-    : Math.min(...comparableVerifiedOffers.map(offer => offer.price));
+  const groupedByCurrency = new Map();
+  offers.filter(offer => offer.sourceType === "manual" || offer.verified).forEach(offer => {
+    const sourceGroup = offer.sourceType === "manual" ? "manual" : "authorized";
+    const key = `${sourceGroup}:${offer.currency}`;
+    const group = groupedByCurrency.get(key) || [];
+    group.push(offer);
+    groupedByCurrency.set(key, group);
+  });
+  const lowestByCurrency = new Map();
+  for (const [sourceCurrency, group] of groupedByCurrency) {
+    const distinctRetailers = new Set(group.map(offer => offer.retailerId));
+    if (distinctRetailers.size >= 2) lowestByCurrency.set(sourceCurrency, Math.min(...group.map(offer => offer.price)));
+  }
+  offers.sort((a, b) => {
+    if (a.sourceType === "manual" && b.sourceType === "manual") {
+      return a.currency.localeCompare(b.currency) || a.price - b.price || a.retailerName.localeCompare(b.retailerName);
+    }
+    return a.retailerName.localeCompare(b.retailerName);
+  });
 
   return {
     product,
     offers: offers.map(offer => ({
       ...offer,
-      lowestVerifiedPrice: lowestPrice !== null && offer.verified && offer.currency === "EUR" && offer.price === lowestPrice,
+      lowestObservedPrice: lowestByCurrency.has(`${offer.sourceType === "manual" ? "manual" : "authorized"}:${offer.currency}`)
+        && offer.price === lowestByCurrency.get(`${offer.sourceType === "manual" ? "manual" : "authorized"}:${offer.currency}`),
+      lowestVerifiedPrice: offer.sourceType !== "manual"
+        && offer.verified
+        && lowestByCurrency.has(`authorized:${offer.currency}`)
+        && offer.price === lowestByCurrency.get(`authorized:${offer.currency}`),
     })),
   };
 }

@@ -135,11 +135,11 @@ function mapSearchResults(products, category) {
     .map(mapProduct);
 }
 
-async function searchStructuredCatalogue(category) {
+async function searchStructuredCatalogue(category, page = 1) {
   const params = new URLSearchParams({
     fields: FIELDS,
     page_size: SEARCH_PAGE_SIZE,
-    page: "1",
+    page: String(page),
   });
   if (category && CATEGORY_TAGS[category]) {
     params.set("categories_tags", CATEGORY_TAGS[category].join("|"));
@@ -149,16 +149,24 @@ async function searchStructuredCatalogue(category) {
   });
   if (!response.ok) throw new Error(`Open Beauty Facts search failed (HTTP ${response.status}).`);
   const data = await response.json();
-  return mapSearchResults(data.products, category);
+  const returnedPageSize = Number.isInteger(data.page_size) ? data.page_size : Number(SEARCH_PAGE_SIZE);
+  return {
+    products: mapSearchResults(data.products, category),
+    page,
+    hasMore: Number.isInteger(data.count)
+      ? page * returnedPageSize < data.count
+      : Array.isArray(data.products) && data.products.length === returnedPageSize,
+  };
 }
 
-async function searchBeautyProductsByCategory(query, category = inferCategory(query)) {
+async function searchBeautyProductsPage(query, category, page = 1) {
   const searchTerm = typeof query === "string" ? query.trim() : "";
   const exactCategory = inferCategory(searchTerm);
-  if (exactCategory && CATEGORY_SLUGS[exactCategory].includes(normalizeCategorySlug(searchTerm))) {
-    return searchStructuredCatalogue(exactCategory);
+  const exactCategoryQuery = exactCategory && CATEGORY_SLUGS[exactCategory].includes(normalizeCategorySlug(searchTerm));
+  if (exactCategoryQuery && (!category || category === exactCategory)) {
+    return searchStructuredCatalogue(exactCategory, page);
   }
-  if (!searchTerm) return searchStructuredCatalogue(category);
+  if (!searchTerm) return searchStructuredCatalogue(category, page);
 
   const params = new URLSearchParams({
     search_terms: searchTerm,
@@ -166,6 +174,7 @@ async function searchBeautyProductsByCategory(query, category = inferCategory(qu
     action: "process",
     json: "1",
     page_size: SEARCH_PAGE_SIZE,
+    page: String(page),
     fields: FIELDS
   });
 
@@ -179,7 +188,18 @@ async function searchBeautyProductsByCategory(query, category = inferCategory(qu
 
   const data = await response.json();
 
-  return mapSearchResults(data.products, category);
+  return {
+    products: mapSearchResults(data.products, category),
+    page,
+    hasMore: Number.isInteger(data.count)
+      ? page * (Number.isInteger(data.page_size) ? data.page_size : Number(SEARCH_PAGE_SIZE)) < data.count
+      : Number.isInteger(data.page_count) && data.page_count > page,
+  };
+}
+
+async function searchBeautyProductsByCategory(query, category = inferCategory(query)) {
+  const result = await searchBeautyProductsPage(query, category, 1);
+  return result.products;
 }
 
 function mapProduct(p) {
@@ -202,6 +222,7 @@ module.exports = {
   getBeautyProductByBarcode,
   searchBeautyProducts,
   searchBeautyProductsByCategory,
+  searchBeautyProductsPage,
   mapProduct,
   inferCategory,
   isRelevantCategory,

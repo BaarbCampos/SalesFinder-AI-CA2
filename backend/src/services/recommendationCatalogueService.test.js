@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { detectRequestedCategory, getCatalogueSearchQuery, buildRelevantCandidates } = require("./recommendationCatalogueService");
+const { detectRequestedCategory, getCatalogueSearchQuery, buildRelevantCandidates, findRelevantCatalogue } = require("./recommendationCatalogueService");
 const { parseSelectedIds } = require("./geminiService");
 
 test("detects haircare intent before generic product types such as spray", () => {
@@ -41,8 +41,32 @@ test("keeps historical skincare terms out of a moisturiser search", () => {
 });
 
 test("Gemini-selected recommendations are restricted to catalogue IDs", () => {
-  const allowed = new Set(["off-123", "demo-2"]);
-  assert.deepEqual(parseSelectedIds('{"productIds":["off-123","made-up","demo-2"]}', allowed), ["off-123", "demo-2"]);
+  const allowed = new Set(["off-123", "off-456"]);
+  assert.deepEqual(parseSelectedIds('{"productIds":["off-123","made-up","off-456"]}', allowed), ["off-123", "off-456"]);
   assert.deepEqual(parseSelectedIds('{"productIds":[]}', allowed), []);
   assert.equal(parseSelectedIds("not json", allowed), null);
+});
+
+test("uses Open Beauty Facts for general product discovery and skips catalogue requests for non-product chat", async t => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  let requests = 0;
+  global.fetch = async input => {
+    requests += 1;
+    const url = new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.searchParams.get("search_terms"), "Find a face cream");
+    return new Response(JSON.stringify({ products: [{
+      code: "1234567890123",
+      product_name: "Face cream",
+      brands: "Real Brand",
+      quantity: "50 ml",
+      categories_tags: ["en:face-creams"],
+    }], page_count: 1 }), { status: 200 });
+  };
+  const catalogue = await findRelevantCatalogue("Find a face cream");
+  assert.equal(catalogue.category, null);
+  assert.equal(catalogue.products[0].source, "open-beauty-facts");
+  assert.equal(catalogue.products[0].name, "Face cream");
+  assert.equal(await findRelevantCatalogue("Hi there"), null);
+  assert.equal(requests, 1);
 });

@@ -90,23 +90,35 @@ function buildRelevantCandidates(category, query, localProducts, externalProduct
 
 async function findRelevantCatalogue(query) {
   const category = detectRequestedCategory(query);
-  if (!category) return null;
+  const discoveryIntent = /\b(product|recommend|find|show|suggest|looking for|shopping for)\b/i.test(query);
+  if (!category && !discoveryIntent) return null;
 
   let externalProducts = [];
   let catalogueSearchFailed = false;
   try {
-    externalProducts = await searchBeautyProducts(getCatalogueSearchQuery(query, category), category);
+    externalProducts = category
+      ? await searchBeautyProducts(getCatalogueSearchQuery(query, category), category)
+      : await searchBeautyProducts(query);
   } catch (error) {
     catalogueSearchFailed = true;
     console.warn("Open Beauty Facts recommendation search failed:", error.message);
   }
 
-return {
-  category,
-  categoryLabel: categoryLabels[category],
-  catalogueSearchFailed,
-  products: buildRelevantCandidates(category, query, [], externalProducts),
-};
+  if (!category) {
+    return {
+      category: null,
+      categoryLabel: "beauty",
+      catalogueSearchFailed,
+      products: externalProducts.slice(0, 20).map(product => ({ ...product, source: "open-beauty-facts" })),
+    };
+  }
+
+  return {
+    category,
+    categoryLabel: categoryLabels[category],
+    catalogueSearchFailed,
+    products: buildRelevantCandidates(category, query, [], externalProducts),
+  };
 }
 
 module.exports = {

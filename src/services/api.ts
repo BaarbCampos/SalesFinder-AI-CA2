@@ -29,7 +29,7 @@ function resolveApiUrl(): string {
 const API_URL = resolveApiUrl();
 
 const INSTALLATION_ID_KEY = "salesfinder.installationId";
-const beautySearchCache = createCatalogueSearchCache<BeautyProduct[]>(3 * 60 * 1000, 80);
+const beautySearchCache = createCatalogueSearchCache<BeautyProductSearchPage>(3 * 60 * 1000, 120);
 const priceDiscoveryCache = createCatalogueSearchCache<PriceDiscoveryItem[]>(90 * 1000, 1);
 let cachedInstallationId: string | null = null;
 let installationIdRequest: Promise<string> | null = null;
@@ -129,7 +129,12 @@ export interface RetailerOffer {
   verificationStatus: "verified" | "manual" | "sample" | "unverified";
   verified: boolean;
   fresh: boolean;
+  lowestObservedPrice: boolean;
   lowestVerifiedPrice: boolean;
+  storeLocation: string | null;
+  sourceLabel: string;
+  evidenceReference: string | null;
+  observedAt: string;
   updatedAt: string;
 }
 
@@ -165,6 +170,12 @@ export interface CommunityPriceObservation {
 export interface PriceDiscoveryItem {
   product: BeautyProduct;
   observation: CommunityPriceObservation;
+}
+
+export interface BeautyProductSearchPage {
+  products: BeautyProduct[];
+  page: number;
+  hasMore: boolean;
 }
 
 const beautyProductCache = new Map<string, BeautyProduct | null>();
@@ -204,16 +215,24 @@ export async function sendMessageToAI(
 }
 
 export async function searchBeautyProducts(query: string, category?: string): Promise<BeautyProduct[]> {
+  return (await searchBeautyProductPage(query, category, 1)).products;
+}
+
+export async function searchBeautyProductPage(query: string, category?: string, page = 1): Promise<BeautyProductSearchPage> {
   const normalisedQuery = query.trim().replace(/\s+/g, " ").toLowerCase();
   const normalisedCategory = category?.trim().toLowerCase() || "";
-  const key = `${normalisedQuery}|${normalisedCategory}`;
+  const key = `${normalisedQuery}|${normalisedCategory}|${page}`;
   return beautySearchCache.get(key, async () => {
-    const params = new URLSearchParams({ query: query.trim() });
+    const params = new URLSearchParams({ query: query.trim(), page: String(page) });
     if (normalisedCategory) params.set("category", normalisedCategory);
     const response = await fetchWithTimeout(`${API_URL}/api/beauty-products/search?${params.toString()}`);
     const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || "Search failed.");
-    return (data.products ?? []) as BeautyProduct[];
+    return {
+      products: (data.products ?? []) as BeautyProduct[],
+      page: Number.isInteger(data.page) ? data.page : page,
+      hasMore: data.hasMore === true,
+    };
   });
 }
 

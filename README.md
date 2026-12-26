@@ -1,6 +1,6 @@
 # SalesFinder AI
 
-SalesFinder AI is an Irish beauty product discovery app with community-reported historical price observations. Its goal is to help people find beauty products, identify them by barcode and pack size, and review real Irish prices when the Open Prices community has submitted matching records.
+SalesFinder AI is an Irish beauty product discovery and price comparison app. Users can browse Open Beauty Facts products whether or not a price has been recorded, then compare manually checked Irish retailer observations when available. Open Prices community observations remain a separate historical source.
 
 ## Contributors
 
@@ -9,13 +9,13 @@ SalesFinder AI is an Irish beauty product discovery app with community-reported 
 
 ## What the app does
 
-- Searches and browses the Open Beauty Facts catalogue, including skincare, makeup, perfume and haircare categories. Catalogue products remain discoverable even when they have no price observations.
-- Shows products with Irish Open Prices observations in the Home screen's **Price observations** mode. Product details come from Open Beauty Facts; historical prices come from Open Prices.
-- Offers a separate **Search products** mode for general and category-specific product discovery.
+- Opens on product search and discovery from Open Beauty Facts, with All, skincare, makeup, perfume and haircare filters. Search results are paginated and do not require price observations.
+- Shows manually checked retailer comparisons on Product Details, including actual recorded retailer URLs, size, date/time, source and location when provided.
+- Shows Open Prices records in a separate historical community observations section on Product Details.
 - Lets users save favourites on their device and records recent searches and product views by installation ID.
 - Provides an AI Beauty Assistant that uses Gemini and available product catalogue information.
 
-Open Prices records are community-reported historical observations. They are not live retailer prices and do not confirm current stock. Boots Ireland, Superdrug, Brown Thomas and Arnotts do not have live price feeds connected in this project. The app does not scrape retailer sites or invent retailer offers or purchase links.
+Open Prices records are community-reported historical observations. They are not live retailer prices and do not confirm current stock. Boots Ireland, Superdrug, Brown Thomas, Arnotts, Roches Pharmacy and CH Tralee do not have live price feeds connected in this project. The app does not scrape retailer sites or invent retailer offers or purchase links. No manually checked retailer price observations are currently recorded in the local database, so no real retailer comparison has yet been demonstrated.
 
 ## Price matching and comparison
 
@@ -25,6 +25,26 @@ Observations are called a comparison only when there are at least two records fr
 
 Open Prices data attribution is provided in the app. Open Prices data is licensed under ODbL 1.0; see the [Open Prices API](https://prices.openfoodfacts.org/api/v1) for the public data source.
 
+### Manual retailer price comparison
+
+SalesFinder AI also supports owner-collected retailer observations through a local CSV importer. It does not scrape retailer sites or connect live feeds. Only enter prices you personally checked on a publicly accessible product page. Imported observations are labelled **MANUALLY CHECKED**, show their check date and location, and can become outdated. They are separate from Open Prices community observations and any authorized retailer-feed observations.
+
+The committed, header-only template is `backend/data/manual-retailer-prices.template.csv`. Copy it to `backend/data/manual-retailer-prices.csv`; the filled-in local file is ignored by Git. Keep barcode values as text to preserve leading zeroes. Each row must include the exact barcode, canonical product name and brand, exact size and unit, configured retailer, positive price, EUR or GBP, check date and time, and an evidence reference. `checked_at` accepts `YYYY-MM-DD HH:mm[:ss]` or ISO-8601 with a timezone; timezone-bearing values are stored in UTC. A product URL is optional but must be an HTTPS URL on that retailer's domain. Currency must match the configured retailer currency. Prices in different currencies are never converted or ranked together.
+
+From the `backend` directory, import the CSV with:
+
+```powershell
+npm run prices:import
+```
+
+Before the first import on an existing database, configure the local MySQL connection and run `npm run db:migrate` from `backend` once so the additive store-location migration is applied.
+
+The importer reports inserted rows, duplicate observations and rejected rows. It first checks `beauty_products` by exact barcode. If no row exists, it looks up that barcode in Open Beauty Facts, requires an exact returned barcode and usable canonical name, brand and unambiguous supported pack size, then requires the CSV fields to match before inserting the canonical product with `product_data_source='open_beauty_facts'`. Existing products are reused only when name, brand and normalized size match. It creates the product, retailer mapping and price observation in one transaction. If Open Beauty Facts cannot verify the barcode or size, the row is rejected without creating records. It does not change retailer affiliate approval. Duplicate identity uses the matched retailer product, amount, currency and checked timestamp. Existing history is retained.
+
+To add the first real Boots price, copy the template to the local CSV. Manually check the public Boots product page and use its genuine barcode, then look up that barcode in Open Beauty Facts to copy the canonical product name, brand and exact pack size into the row. Enter `Boots Ireland`, the actually observed EUR price, optional store location and product URL, the actual check date/time, and a source/evidence reference. Run the command above. The importer will verify the Open Beauty Facts record and create the canonical product, Boots mapping and manual observation together. Confirm it reports one imported row. To add a second retailer observation for that same exact product, append another row with the same barcode and canonical size, the second retailer's real observed currency and price, its actual check time and evidence reference, then run the importer again. Product Details compares prices automatically only when at least two distinct retailers have observations in the same currency; multiple observations at one retailer do not qualify. If only one retailer is present, the app says more retailer prices are needed.
+
+Supported CSV retailer names are `Boots Ireland` (EUR), `Superdrug` (GBP), `Brown Thomas` (EUR), `Arnotts` (EUR), `Roches Pharmacy` (EUR), and `CH Tralee` (EUR). Roches Pharmacy URLs must use HTTPS on `rochespharmacy.ie`; CH Tralee URLs must use HTTPS on `chtralee.com`. Those two retailers are initialized as `not_configured` with no affiliate network; manual observations do not require affiliate approval. These names and domains reflect configured records, not retailer partnerships or stock checks. The store location is recorded separately from the evidence reference.
+
 ## Technology and architecture
 
 - **Frontend:** React Native, Expo, Expo Router and TypeScript.
@@ -33,7 +53,7 @@ Open Prices data attribution is provided in the app. Open Prices data is license
 - **Database:** MySQL tables for beauty products, retailer mappings and retailer price observations. Open Prices observations are fetched from the public API and are not stored in these MySQL tables.
 - **Device data:** favourites use AsyncStorage; recent activity is stored by installation ID in a backend JSON file under `backend/data/`.
 
-The MySQL retailer tables and comparison service are retained for future authorized data sources. Retailer rows configured in the schema are pending approval; they do not mean a retailer feed is connected or that offers are available.
+The MySQL tables store manual retailer mappings and observations. Configured retailer rows do not mean a retailer feed is connected or that a price or stock status is available.
 
 ## Requirements
 
@@ -64,6 +84,7 @@ Edit `backend/.env` for the features you plan to use. `backend/.env.example` con
 | `DB_USER` | MySQL user. |
 | `DB_PASSWORD` | MySQL password. |
 | `DB_NAME` | MySQL database name. |
+| `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | Optional local-development setting. Set to `true` only with `DB_HOST=localhost` or `127.0.0.1`; remote databases need TLS or a trusted server public key instead. |
 
 The Open Beauty Facts and Open Prices integrations do not use credentials. For the frontend, set `EXPO_PUBLIC_API_URL` only when the backend is not reachable at the automatically selected development host on port 3000. Use a URL reachable from the device or browser running the app.
 
@@ -75,7 +96,7 @@ MySQL is not required for public product search or Open Prices discovery. If you
 npm run db:migrate
 ```
 
-The migration applies the SQL in `backend/src/data/schema.sql`, creating the existing product and retailer comparison tables when absent and recording the migration version. It does not connect any retailer to a live price feed. Do not run the legacy `backend/src/data/seed.js` for real product discovery.
+The migration applies `backend/src/data/schema.sql` and the additive migrations in `backend/src/data/migrations/`, creating the existing product and retailer comparison tables when absent, adding the nullable `price_observations.store_location` field for manual observations, and safely initializing additional manual retailers without changing existing retailer rows. It preserves existing price history and does not connect any retailer to a live price feed. Do not run the legacy `backend/src/data/seed.js` for real product discovery.
 
 ## Run the app
 
@@ -113,7 +134,7 @@ npm run lint
 - Irish Open Prices coverage is community submitted and may be sparse. Many catalogue products have no matching observations.
 - Open Beauty Facts records can be incomplete, including missing images, brands or sizes.
 - Historical prices do not establish current price, availability or stock.
-- No authorized live retailer feeds are connected for Boots Ireland, Superdrug, Brown Thomas or Arnotts.
+- No authorized live retailer feeds are connected for Boots Ireland, Superdrug, Brown Thomas, Arnotts, Roches Pharmacy or CH Tralee.
 - The AI Assistant requires a configured Gemini API key.
 
 ## License

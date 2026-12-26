@@ -119,6 +119,12 @@ test("health and Open Beauty Facts search endpoints respond through Express", as
   assert.ok(legacyQueryBody.products.length > 0);
   assert.ok(legacyQueryBody.products.every(product => product.name === "Real makeup catalogue product"));
 
+  const pagedSearchResponse = await fetch(`${baseUrl}/api/beauty-products/search?category=makeup&page=2`);
+  const pagedSearchBody = await pagedSearchResponse.json();
+  assert.equal(pagedSearchResponse.status, 200);
+  assert.equal(pagedSearchBody.page, 2);
+  assert.ok(Array.isArray(pagedSearchBody.products));
+
   for (const [query, expectedName] of [["CeraVe", "Foaming Facial Cleanser"], ["skincare", "Real skincare catalogue product"]]) {
     const response = await fetch(`${baseUrl}/api/beauty-products/search?q=${encodeURIComponent(query)}`);
     const body = await response.json();

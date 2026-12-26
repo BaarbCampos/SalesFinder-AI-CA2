@@ -102,3 +102,64 @@ test("requires an exact size and an approved retailer before verifying an offer"
   ]);
   assert.equal(comparison.offers.every(offer => !offer.verified && !offer.lowestVerifiedPrice), true);
 });
+
+test("compares manually checked prices across distinct retailers, sorted per currency", () => {
+  const manual = (retailerId, price, currency = "EUR", overrides = {}) => offerRow({
+    retailer_id: retailerId,
+    retailer_name: `Retailer ${retailerId}`,
+    website_host: "boots.ie",
+    product_url: null,
+    retailer_product_id: 300 + retailerId,
+    observation_id: 400 + retailerId,
+    source_type: "manual",
+    verification_status: "manual",
+    access_status: "pending_approval",
+    amount: String(price),
+    currency,
+    observed_at: new Date("2026-01-02T09:30:00Z"),
+    store_location: `Store ${retailerId}`,
+    ...overrides,
+  });
+  const comparison = mapComparisonRows([
+    manual(1, 15, "EUR"),
+    manual(2, 12, "EUR"),
+    manual(3, 10, "GBP"),
+  ]);
+
+  assert.deepEqual(comparison.offers.map(offer => [offer.currency, offer.price]), [["EUR", 12], ["EUR", 15], ["GBP", 10]]);
+  assert.equal(comparison.offers[0].lowestObservedPrice, true);
+  assert.equal(comparison.offers[1].lowestObservedPrice, false);
+  assert.equal(comparison.offers[2].lowestObservedPrice, false);
+  assert.equal(comparison.offers[0].sourceLabel, "Manually checked");
+  assert.equal(comparison.offers[0].storeLocation, "Store 2");
+  assert.equal(comparison.offers[0].verified, false);
+});
+
+test("does not claim a comparison for two records at one retailer or for different currencies", () => {
+  const manual = (observationId, price, currency, retailerId = 1) => offerRow({
+    retailer_id: retailerId,
+    retailer_product_id: 500 + retailerId,
+    observation_id: observationId,
+    source_type: "manual",
+    verification_status: "manual",
+    access_status: "pending_approval",
+    product_url: null,
+    amount: String(price),
+    currency,
+    observed_at: new Date("2026-01-02T09:30:00Z"),
+  });
+  const oneRetailer = mapComparisonRows([manual(1, 10, "EUR"), manual(2, 9, "EUR")]);
+  assert.equal(oneRetailer.offers.every(offer => !offer.lowestObservedPrice), true);
+  const splitCurrency = mapComparisonRows([manual(3, 10, "EUR", 1), manual(4, 8, "GBP", 2)]);
+  assert.equal(splitCurrency.offers.every(offer => !offer.lowestObservedPrice), true);
+});
+
+test("rejects manual price observations with a mismatched exact product size", () => {
+  const comparison = mapComparisonRows([offerRow({
+    source_type: "manual",
+    verification_status: "manual",
+    product_url: null,
+    retailer_size_amount: 250,
+  })]);
+  assert.equal(comparison.offers.length, 0);
+});

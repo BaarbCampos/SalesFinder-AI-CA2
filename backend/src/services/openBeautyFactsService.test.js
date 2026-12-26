@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { searchBeautyProducts, CATEGORY_TAGS } = require("./openBeautyFactsService");
+const { searchBeautyProducts, searchBeautyProductsPage, CATEGORY_TAGS } = require("./openBeautyFactsService");
 
 test("search excludes invalid records and ranks complete products with images and sizes first", async t => {
   const originalFetch = global.fetch;
@@ -91,4 +91,53 @@ test("empty All search requests the general catalogue without a category filter"
   const products = await searchBeautyProducts("");
   assert.equal(products.length, 1);
   assert.equal(products[0].brand, "");
+});
+
+test("supports catalogue pagination and returns whether more pages exist", async t => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  global.fetch = async input => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.searchParams.get("page"), "2");
+    assert.ok(url.searchParams.has("categories_tags"));
+    return new Response(JSON.stringify({
+      count: 125,
+      page_size: 50,
+      page_count: 50,
+      products: [{ code: "1234567890123", product_name: "Second page cream", brands: "Brand", categories_tags: ["en:skincare"] }],
+    }), { status: 200 });
+  };
+  const result = await searchBeautyProductsPage("", "skincare", 2);
+  assert.equal(result.page, 2);
+  assert.equal(result.hasMore, true);
+  assert.equal(result.products[0].name, "Second page cream");
+});
+
+test("the final structured catalogue page stops when count is exhausted", async t => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  global.fetch = async () => new Response(JSON.stringify({
+    count: 75,
+    page_size: 50,
+    page_count: 25,
+    products: [{ code: "1234567890123", product_name: "Final page cream", brands: "Brand", categories_tags: ["en:skincare"] }],
+  }), { status: 200 });
+  const result = await searchBeautyProductsPage("", "skincare", 2);
+  assert.equal(result.hasMore, false);
+});
+
+test("an explicit selected category remains authoritative over a category-word query", async t => {
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  global.fetch = input => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    assert.equal(url.pathname, "/cgi/search.pl");
+    assert.equal(url.searchParams.get("search_terms"), "makeup");
+    return Promise.resolve(new Response(JSON.stringify({ products: [
+      { code: "1234567890123", product_name: "Skincare cream", brands: "Brand", categories_tags: ["en:skincare"] },
+      { code: "1234567890124", product_name: "Makeup", brands: "Brand", categories_tags: ["en:makeup"] },
+    ] }), { status: 200 }));
+  };
+  const result = await searchBeautyProductsPage("makeup", "skincare", 1);
+  assert.deepEqual(result.products.map(product => product.name), ["Skincare cream"]);
 });

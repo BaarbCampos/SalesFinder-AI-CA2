@@ -46,3 +46,4 @@ yarn-error.*
 !.env.example
 backend/data/user-history.json
 backend/data/user-history.json.tmp
+backend/data/manual-retailer-prices.csv
